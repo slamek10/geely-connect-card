@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
-	 * Lightweight dark map preview using OpenStreetMap raster tiles (with
-	 * automatic Esri World Street Map fallback) centered on the vehicle's GPS
-	 * coordinates — zero API keys and zero external mapping SDK required.
+	 * Lightweight map preview using Esri ArcGIS World Street Map raster tiles
+	 * centered on the vehicle's GPS coordinates — zero API key, no Referer
+	 * requirement, and zero external mapping SDK.
 	 */
 	let {
 		lat,
@@ -28,7 +28,6 @@
 		const tiles: {
 			key: string;
 			url: string;
-			fallbackUrl: string;
 			left: number;
 			top: number;
 		}[] = [];
@@ -39,8 +38,7 @@
 				if (ty < 0 || ty >= n) continue;
 				tiles.push({
 					key: `${zoom}-${tx}-${ty}`,
-					url: `https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`,
-					fallbackUrl: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${tx}`,
+					url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${tx}`,
 					left: dx * TILE_SIZE - offsetX,
 					top: dy * TILE_SIZE - offsetY
 				});
@@ -48,13 +46,6 @@
 		}
 		return tiles;
 	});
-
-	function handleTileError(e: Event, fallbackUrl: string) {
-		const img = e.currentTarget as HTMLImageElement;
-		if (img.dataset.fallbackApplied) return;
-		img.dataset.fallbackApplied = '1';
-		img.src = fallbackUrl;
-	}
 </script>
 
 <div class="mini-map" class:light aria-hidden="true">
@@ -63,7 +54,6 @@
 			<img
 				src={tile.url}
 				alt=""
-				onerror={(e) => handleTileError(e, tile.fallbackUrl)}
 				style="transform: translate({tile.left}px, {tile.top}px)"
 			/>
 		{/each}
@@ -97,7 +87,7 @@
 		top: 50%;
 		width: 0;
 		height: 0;
-		filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(92%) saturate(75%);
+		filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(75%);
 	}
 
 	.tiles img {
