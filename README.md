@@ -2,6 +2,7 @@
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/islamek)
 
 A sleek, full-featured **Home Assistant Lovelace custom card** for Geely vehicles connected via the **`geely_connect`** integration. Designed to work out-of-the-box with zero manual entity mapping, adapting automatically to whatever sensors and controls your Geely model exposes.
 
@@ -157,3 +158,11 @@ npm test         # Run Vitest unit tests
 npm run check    # Run svelte-check & TypeScript validation
 npm run build    # Build single-file HACS bundle -> dist/geely-connect-card.js
 ```
+
+---
+
+## Support
+
+If this card is useful to you, consider supporting future updates and more Geely models:
+
+<a href="https://buymeacoffee.com/islamek" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="44" /></a>
