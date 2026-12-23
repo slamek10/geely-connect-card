@@ -34,10 +34,13 @@ The card brings your entire vehicle into a single responsive dashboard (or popup
   - All remote controls automatically lock out when the vehicle is driving (speed > 0, engine running, or park brake released).
 - **Climate & Cabin** — interior/exterior temperatures, cabin humidity, target temperature stepper (`-` / `+`), 4-level driver & passenger seat heating/ventilation controls, steering wheel heat, defrost, parking comfort, G-Clean air purification, scheduled trips, and a quick `HA` button to open Home Assistant's native climate dialog.
 - **Doors, Windows & Tires** — top-down vehicle view with live red/amber highlights for open doors, hood, trunk, and sunroof, 4-corner tire pressure & temperature pills (amber < 1.9 bar, red < 1.0 bar), and Open/Close controls for windows, sunroof, and sunshade.
-- **Charging & Battery** — live AC/DC status, time to full, Charging & Scheduled Charging toggles, start/end schedule time pickers, battery temperature maintenance status, and HV pack telemetry.
+- **Charging & Battery** — live AC/DC status, time to full, Charging & Scheduled Charging toggles, start/end schedule time pickers, battery temperature maintenance status, HV pack telemetry, and optional **charging cost tracking** (supports both **single-tariff** and **dual-tariff VT/NT** meters with customizable low-tariff hours).
 - **Driving & Consumption** — electric vs. fuel mileage split bar, average & last trip consumption, Trip A/B, and average speed.
-- **Location** — dark map preview centered on the vehicle's GPS coordinates (tap to open Home Assistant's native interactive map dialog), current zone, and altitude.
+- **Location & Navigation** — Esri street map preview centered on the vehicle's GPS coordinates (tap to open Home Assistant's native interactive map dialog), one-tap **Navigate** button (Google Maps directions), optional street **Address** sensor, current zone, and altitude.
 - **Diagnostics & Service** — engine oil health and 12 V battery health bars, service countdown (days & km), engine status/RPM/coolant temperature, engine hours to service, and driver seatbelt status.
+- **Smart Alerts** — automatic warning banners for **rain while windows/sunroof are open** (via any HA `weather.*` entity), **vehicle unlocked away from Home**, and **low 12 V battery**.
+- **Light, Dark & Auto Themes** — choose between `dark` (default), `light`, or `auto` (follows your Home Assistant theme), including matching light/dark map tiles.
+- **Customizable Panels & Quick Actions** — hide any bento panel (`hidden_panels`) and pick which quick actions appear (`quick_actions`) directly from the Visual Card Editor with searchable dropdowns.
 - **5 Official Geely Models & 28 Exterior Colors** — official studio renders with automatic model detection from Home Assistant:
   - **Geely Starray EM-i** (*Alpine White, Cloudveil Silver, Volcanic Grey, Polar Black, Glacier Blue, Jungle Green*)
   - **Geely EX5 / Galaxy E5** (*Snowy White, Moonlight Silver, Ash Grey, Carbon Black, Turquoise Green, Jungle Green*)
@@ -46,7 +49,7 @@ The card brings your entire vehicle into a single responsive dashboard (or popup
   - **Geely Emgrand L EM-i** (*Alpine White, Cloudveil Silver, Volcanic Grey, Polar Black, Glacier Blue*)
 - **Compact "Mini" Mode (`mode: compact`)** — space-saving card for your main dashboard with vehicle image, range, battery/fuel gauges, status alerts, and 4 quick actions. Tapping the card opens a **built-in full-screen popup** (no `browser_mod` required!) or navigates to a custom `tap_path`.
 - **Automatic & Manual Units** — follows your Home Assistant unit system (`auto`), or switch manually between `metric` (`km`, `km/h`, `°C`, `bar`, `m`, `L`) and `imperial` (`mi`, `mph`, `°F`, `psi`, `ft`, `gal`), plus independent tire pressure unit (`bar`, `psi`, `kPa`).
-- **English & Croatian UI** — defaults to **English (`en`)**, with **Croatian (`hr`)** and **`auto`** (follows your Home Assistant UI language).
+- **7 European Languages + Auto** — defaults to **English (`en`)**, with **Croatian (`hr`)**, **German (`de`)**, **Slovenian (`sl`)**, **Polish (`pl`)**, **Spanish (`es`)**, **French (`fr`)**, and **`auto`** (follows your Home Assistant UI language).
 
 ---
 
@@ -118,9 +121,22 @@ model: starray_em_i # Optional: auto-detected | 'starray_em_i' | 'ex5' | 'monjar
 color: white # Optional: official paint color for the selected model (default: 'white')
 mode: full # Optional: 'full' (default) | 'compact' (mini card with built-in full-screen popup)
 tap_path: /lovelace/car # Optional (compact mode): navigate to a HA view instead of opening built-in popup
+theme: dark # Optional: 'dark' (default) | 'light' | 'auto' (follows Home Assistant theme)
 unit_system: auto # Optional: 'auto' (default, follows HA) | 'metric' | 'imperial'
 pressure_unit: auto # Optional: 'auto' (default) | 'bar' | 'psi' | 'kPa'
-language: en # Optional: 'en' (default) | 'hr' | 'auto'
+language: en # Optional: 'en' (default) | 'hr' | 'de' | 'sl' | 'pl' | 'es' | 'fr' | 'auto'
+weather_entity: weather.forecast_home # Optional: weather entity for rain + open windows alert
+address_entity: sensor.car_address # Optional: sensor holding street address for Location panel
+tariff_mode: single # Optional: 'single' (default) | 'dual' (2-tariff High VT / Low NT)
+charger_energy_entity: sensor.wallbox_energy # Optional: charger kWh sensor (High / VT in dual mode)
+charger_energy_entity_low: sensor.wallbox_energy_nt # Optional: Low / NT kWh sensor in dual mode
+electricity_price: 0.16 # Optional: price per kWh (High / VT price in dual mode)
+electricity_price_low: 0.08 # Optional: Low / NT price per kWh in dual mode
+low_tariff_start: '22:00' # Optional: Low / NT tariff start time (default: '22:00')
+low_tariff_end: '08:00' # Optional: Low / NT tariff end time (default: '08:00')
+currency: '€' # Optional: currency symbol (default: '€')
+hidden_panels: [] # Optional: hide any of ['climate', 'body', 'charging', 'driving', 'location', 'service']
+quick_actions: [] # Optional: custom subset of ['lock', 'climate', 'defrost', 'seat', 'ventilate', 'trunk', 'find', 'charging']
 image: /local/my-geely-side.webp # Optional: custom side-view image URL
 top_image: /local/my-geely-top.webp # Optional: custom top-down image URL
 show_header: true # Optional (default: true)
@@ -144,6 +160,11 @@ show_footer: true # Optional (default: true)
 | --- | --- |
 | `en` | English *(default)* |
 | `hr` | Croatian (Hrvatski) |
+| `de` | German (Deutsch) |
+| `sl` | Slovenian (Slovenščina) |
+| `pl` | Polish (Polski) |
+| `es` | Spanish (Español) |
+| `fr` | French (Français) |
 | `auto` | Follows your Home Assistant user profile language |
 
 ---
