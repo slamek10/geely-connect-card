@@ -1,57 +1,121 @@
 # Geely Connect Card
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A Home Assistant Lovelace custom card for Geely vehicles using the **`geely_connect`** integration, extracted from `bastion-ha`.
+A sleek, full-featured **Home Assistant Lovelace custom card** for Geely vehicles connected via the **`geely_connect`** integration. Designed to work out-of-the-box with zero manual entity mapping, adapting automatically to whatever sensors and controls your Geely model exposes.
 
-## Features
+---
 
-- **Zero-config auto-discovery** — automatically detects your `geely_connect` device and maps all available entities (cars with fewer entities simply hide unavailable rows).
-- **Hero & Energy overview** — total range, electric/fuel split, battery & fuel gauges, live AC/DC charging power, current, voltage, and estimated completion time.
-- **Quick actions with safety lock** — lock/unlock, climate, defrost, seat heating, window ventilation, trunk, find car, and charging, with 2-tap confirmation for opening/unlocking and automatic lockout while driving.
-- **Climate & Cabin** — inside/outside temperature, cabin humidity, target temperature stepper, driver/passenger seat heating & ventilation matrix, steering wheel heat, defrost, parking comfort, G-Clean, and scheduled trips.
-- **Doors, Windows & Tires** — top-down vehicle view with live open door/trunk/hood/sunroof highlights, tire pressure & temperature pills with low/flat warnings, and window/sunroof/sunshade controls.
-- **Charging & Battery** — live status, time to full, charging & scheduled charging switches, start/end schedule time pickers, battery temperature maintenance, and HV telemetry.
-- **Driving & Consumption** — electric vs. fuel mileage bar, average & last trip consumption, Trip A/B, and average speed.
-- **Location** — dark map preview centered on the vehicle (tap to open Home Assistant's native map dialog), zone, and altitude.
-- **Diagnostics & Service** — engine oil health & 12 V battery health bars, service countdown, engine status/RPM/coolant, and driver seatbelt.
-- **Exterior vehicle colors** — choose from all 6 official Geely Starray EM-i paint finishes (`white`, `silver`, `grey`, `black`, `blue`, `green`) applied to both side and top-down views, or supply custom image URLs.
-- **Bilingual UI (English default)** — defaults to English (`en`), with Croatian (`hr`) and automatic Home Assistant language (`auto`) options.
-- **Responsive container layout** — adapts smoothly across full-width panel views, grid sections, popups, tablets, and phones.
+## Screenshots
 
-## Installation (HACS)
+### Desktop / Tablet — Charging (Alpine White)
+![Geely Connect Card — Charging (Alpine White)](docs/screenshots/dashboard-charging-white.png)
+
+### Desktop / Tablet — Active Climate, Open Doors & Low Tire Warning (Glacier Blue)
+![Geely Connect Card — Climate & Open Doors (Glacier Blue)](docs/screenshots/dashboard-climate-blue.png)
+
+### Mobile Responsive Layout (Jungle Green)
+<p align="center">
+  <img src="docs/screenshots/mobile-green.png" alt="Geely Connect Card — Mobile Layout (Jungle Green)" width="360" />
+</p>
+
+---
+
+## What It Does
+
+The card brings your entire vehicle into a single responsive dashboard (or popup):
+
+- **Zero-config entity discovery** — automatically finds your `geely_connect` device in Home Assistant and maps all supported entities. Models with fewer entities gracefully hide unavailable rows.
+- **Hero & Energy overview** — vehicle side profile with dynamic ambient glow (charging / climate / open door / ready), combined EV + fuel range, battery & fuel progress bars, and live AC/DC charging power, current, voltage, and estimated completion time.
+- **Quick Actions with Driving Safety Lock** — one-tap buttons for **Lock/Unlock**, **Climate**, **Defrost**, **Driver Seat Heat**, **Window Ventilation**, **Trunk**, **Find Car**, and **Charging**:
+  - Sensitive actions (**Unlock**, **Ventilate**, **Trunk**) require a **2-tap confirmation** (`Sure?`) within 4 seconds.
+  - All remote controls automatically lock out when the vehicle is driving (speed > 0, engine running, or park brake released).
+- **Climate & Cabin** — interior/exterior temperatures, cabin humidity, target temperature stepper (`-` / `+`), 4-level driver & passenger seat heating/ventilation controls, steering wheel heat, defrost, parking comfort, G-Clean air purification, scheduled trips, and a quick `HA` button to open Home Assistant's native climate dialog.
+- **Doors, Windows & Tires** — top-down vehicle view with live red/amber highlights for open doors, hood, trunk, and sunroof, 4-corner tire pressure & temperature pills (amber < 1.9 bar, red < 1.0 bar), and Open/Close controls for windows, sunroof, and sunshade.
+- **Charging & Battery** — live AC/DC status, time to full, Charging & Scheduled Charging toggles, start/end schedule time pickers, battery temperature maintenance status, and HV pack telemetry.
+- **Driving & Consumption** — electric vs. fuel mileage split bar, average & last trip consumption, Trip A/B, and average speed.
+- **Location** — dark map preview centered on the vehicle's GPS coordinates (tap to open Home Assistant's native interactive map dialog), current zone, and altitude.
+- **Diagnostics & Service** — engine oil health and 12 V battery health bars, service countdown (days & km), engine status/RPM/coolant temperature, engine hours to service, and driver seatbelt status.
+- **6 Official Geely Exterior Colors** — choose from *Alpine White*, *Cloudveil Silver*, *Volcanic Grey*, *Polar Black*, *Glacier Blue*, and *Jungle Green* (applied to both side and top-down views), or supply your own image URLs.
+- **English & Croatian UI** — defaults to **English (`en`)**, with **Croatian (`hr`)** and **`auto`** (follows your Home Assistant UI language).
+
+---
+
+## Prerequisites — What You Need for It to Work
+
+Before installing this card, make sure you have:
+
+1. **Home Assistant** (2024.x or newer recommended).
+2. **[HACS](https://hacs.xyz/)** installed in Home Assistant (for easiest installation & updates).
+3. The **`geely_connect`** custom integration installed, configured, and authenticated with your Geely account so that your vehicle appears as a device under **Settings → Devices & Services → Geely Connect**.
+   - The card automatically detects entities belonging to the `geely_connect` platform.
+   - If your entities use a different integration or you don't have entity registry metadata exposed, you can still use the card by setting `entity_prefix` in the card config (see below).
+
+---
+
+## How-To: Installation & Setup
+
+### Step 1 — Install via HACS (Recommended)
 
 1. Open **HACS** in Home Assistant.
-2. Go to **Frontend** (or **Dashboards**) → menu (`⋮`) → **Custom repositories**.
-3. Add `https://github.com/slamek10/geely-connect-card` with category **Dashboard** (Lovelace).
-4. Search for **Geely Connect Card** and click **Download**.
-5. Reload your browser.
+2. Go to **Frontend** (or **Dashboards**) and click the top-right menu (`⋮`) → **Custom repositories**.
+3. Paste the repository URL:
+   ```text
+   https://github.com/slamek10/geely-connect-card
+   ```
+   and select Category: **Dashboard** (Lovelace).
+4. Click **Add**, then search for **Geely Connect Card** in HACS and click **Download**.
+5. Reload your browser (hard refresh: `Ctrl+Shift+R` / `Cmd+Shift+R`) so Home Assistant loads `geely-connect-card.js`.
 
-## Usage
+<details>
+<summary>Alternative: Manual installation without HACS</summary>
 
-### Minimal (auto-detected)
+1. Download [`dist/geely-connect-card.js`](dist/geely-connect-card.js) from this repository.
+2. Copy it to `<your-ha-config>/www/geely-connect-card.js`.
+3. In Home Assistant, go to **Settings → Dashboards → `⋮` → Resources → Add Resource**:
+   - **URL**: `/local/geely-connect-card.js`
+   - **Resource type**: **JavaScript Module**
+4. Reload your browser.
+
+</details>
+
+### Step 2 — Add the Card to a Dashboard
+
+1. Open any Lovelace dashboard and click **Edit Dashboard** (pencil icon).
+2. Click **+ Add Card**, search for **Geely Connect Card**, and select it — or switch to **Show Code Editor** and paste:
+   ```yaml
+   type: custom:geely-connect-card
+   ```
+3. In most setups, **nothing else is required** — your Geely vehicle is detected automatically.
+
+### Recommended Layouts
+
+- **Sections Dashboard (HA 2024+)**: Place the card in a full-width section (12 columns) for the full 2-column + 3×2 bento layout.
+- **Panel View**: Create a dedicated "Car" view with **View type → Panel (1 card)** for a clean full-screen vehicle dashboard.
+- **Popup (`browser_mod` / Bubble Card)**: Trigger `custom:geely-connect-card` inside a wide popup from a compact status button on your main dashboard.
+
+---
+
+## Configuration Options
+
+All options can be configured either through the **Visual Card Editor** in Home Assistant or via YAML:
 
 ```yaml
 type: custom:geely-connect-card
-```
-
-### Full configuration options
-
-```yaml
-type: custom:geely-connect-card
-device_id: f26fa7c0geely # Optional: Home Assistant device_id (if you have multiple Geely cars)
-entity_prefix: garaza_geely_starray_em_i # Optional: fallback prefix if entity registry lookup is unavailable
-name: Geely Starray EM-i # Optional: custom vehicle title
+device_id: f26fa7c0geely # Optional: HA device_id (only needed if you have multiple Geely cars)
+entity_prefix: garaza_geely_starray_em_i # Optional: fallback entity_id prefix if auto-discovery doesn't match
+name: Geely Starray EM-i # Optional: custom display title
 color: white # Optional: 'white' (default) | 'silver' | 'grey' | 'black' | 'blue' | 'green'
 language: en # Optional: 'en' (default) | 'hr' | 'auto'
-image: /local/my-geely-side.webp # Optional: custom side-view image
-top_image: /local/my-geely-top.webp # Optional: custom top-down image
+image: /local/my-geely-side.webp # Optional: custom side-view image URL
+top_image: /local/my-geely-top.webp # Optional: custom top-down image URL
 show_header: true # Optional (default: true)
 show_chips: true # Optional (default: true)
 show_footer: true # Optional (default: true)
 ```
 
-### Available Colors
+### Available Exterior Colors
 
 | Config value | Paint name |
 | --- | --- |
@@ -62,15 +126,34 @@ show_footer: true # Optional (default: true)
 | `blue` | Glacier Blue |
 | `green` | Jungle Green |
 
-> **Tip:** For the best desktop/tablet experience, place this card in a **Panel** view, a full-width **Sections** row, or inside a popup (e.g. `browser_mod`).
+### Languages
+
+| Config value | Behavior |
+| --- | --- |
+| `en` | English *(default)* |
+| `hr` | Croatian (Hrvatski) |
+| `auto` | Follows your Home Assistant user profile language |
+
+---
+
+## Troubleshooting
+
+- **"No Geely Connect vehicle found"**:
+  1. Verify the `geely_connect` integration is installed and its entities are not all `unavailable`.
+  2. If you have multiple vehicles or a custom entity setup, set `entity_prefix` in the card config (for example, if your battery sensor is `sensor.my_geely_battery`, set `entity_prefix: my_geely`).
+- **Card doesn't appear after HACS download**:
+  - Clear browser cache / hard refresh, and check **Settings → Dashboards → Resources** to confirm `/hacsfiles/geely-connect-card/geely-connect-card.js` is listed as a JavaScript Module.
+- **Remote controls are disabled**:
+  - For safety, controls are automatically locked while `speed > 0`, `engine_state` is running, or the parking brake is released.
+
+---
 
 ## Development
 
 ```bash
 npm install
-npm test
-npm run check
-npm run build
+npm run dev      # Local preview with mock Geely Starray EM-i states
+npm test         # Run Vitest unit tests
+npm run check    # Run svelte-check & TypeScript validation
+npm run build    # Build single-file HACS bundle -> dist/geely-connect-card.js
 ```
-
-The production single-file bundle is output to `dist/geely-connect-card.js` with car graphics inlined.
