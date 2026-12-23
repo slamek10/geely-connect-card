@@ -10,14 +10,14 @@ A sleek, full-featured **Home Assistant Lovelace custom card** for Geely vehicle
 ## Screenshots
 
 ### Desktop / Tablet — Charging (Alpine White)
-![Geely Connect Card — Charging (Alpine White)](docs/screenshots/dashboard-charging-white.png)
+![Geely Connect Card — Charging (Alpine White)](docs/screenshots/dashboard-charging-white.png?v=2)
 
 ### Desktop / Tablet — Active Climate, Open Doors & Low Tire Warning (Glacier Blue)
-![Geely Connect Card — Climate & Open Doors (Glacier Blue)](docs/screenshots/dashboard-climate-blue.png)
+![Geely Connect Card — Climate & Open Doors (Glacier Blue)](docs/screenshots/dashboard-climate-blue.png?v=2)
 
 ### Mobile Responsive Layout (Jungle Green)
 <p align="center">
-  <img src="docs/screenshots/mobile-green.png" alt="Geely Connect Card — Mobile Layout (Jungle Green)" width="360" />
+  <img src="docs/screenshots/mobile-green.png?v=2" alt="Geely Connect Card — Mobile Layout (Jungle Green)" width="360" />
 </p>
 
 ---
