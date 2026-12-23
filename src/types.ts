@@ -46,7 +46,7 @@ export interface HomeAssistant {
 	callWS?: <T = unknown>(msg: Record<string, unknown>) => Promise<T>;
 }
 
-import type { CarColorId } from './carColors';
+import type { CarColorId, CarModelId } from './carColors';
 
 export interface GeelyCardConfig {
 	type: string;
@@ -56,7 +56,9 @@ export interface GeelyCardConfig {
 	entity_prefix?: string;
 	/** Custom display name for the vehicle */
 	name?: string;
-	/** Vehicle exterior color ('white' | 'silver' | 'grey' | 'black' | 'blue' | 'green') */
+	/** Geely vehicle model (auto-detected from HA device if omitted) */
+	model?: CarModelId;
+	/** Vehicle exterior color */
 	color?: CarColorId;
 	/** Custom side-view car image URL (overrides bundled Starray EM-i render) */
 	image?: string;

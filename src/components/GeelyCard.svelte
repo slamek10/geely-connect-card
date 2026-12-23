@@ -33,6 +33,7 @@
 		type ServiceCall
 	} from '../carActions';
 	import { createTranslator, resolveLang } from '../i18n';
+	import { detectCarModel, resolveCarModel } from '../carColors';
 	import HaIcon from './HaIcon.svelte';
 	import CarImage from './CarImage.svelte';
 	import CarTopView from './CarTopView.svelte';
@@ -76,9 +77,21 @@
 			return { registry: haEntities, deviceId: undefined, deviceName: config?.name };
 		}
 
-		const devName = config?.name || carDeviceName(hass?.devices?.[id]);
-		return { registry: haEntities, deviceId: id, deviceName: devName };
+		const dev = hass?.devices?.[id];
+		const devName = config?.name || carDeviceName(dev);
+		return {
+			registry: haEntities,
+			deviceId: id,
+			deviceName: devName,
+			deviceModel: dev?.model || devName
+		};
 	});
+
+	let carModelId = $derived(
+		config?.model
+			? resolveCarModel(config.model).id
+			: detectCarModel(resolved.deviceModel || config?.name)
+	);
 
 	let car = $derived(
 		resolved.deviceId
@@ -615,7 +628,13 @@
 					{/if}
 
 					<div class="carwrap">
-						<CarImage src={config?.image} color={config?.color} charging={false} alt={car.name} />
+						<CarImage
+							src={config?.image}
+							model={carModelId}
+							color={config?.color}
+							charging={false}
+							alt={car.name}
+						/>
 					</div>
 				</div>
 
@@ -920,6 +939,7 @@
 									open={parts}
 									alt={body.text}
 									src={config?.top_image}
+									model={carModelId}
 									color={config?.color}
 								/>
 							</div>

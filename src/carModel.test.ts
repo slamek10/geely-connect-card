@@ -22,7 +22,7 @@ import {
 	timeCall,
 	toggleCall
 } from './carActions';
-import { CAR_COLORS, resolveCarColor } from './carColors';
+import { CAR_COLORS, CAR_MODELS, detectCarModel, resolveCarColor } from './carColors';
 import { createTranslator, resolveLang } from './i18n';
 
 const model = (changes = {}, registry = carRegistry()) =>
@@ -465,7 +465,14 @@ describe('openParts', () => {
 });
 
 describe('carColors & i18n', () => {
-	it('provides all 6 official Geely Starray EM-i paint finishes with white as default', () => {
+	it('provides all 5 Geely models and their official paint finishes', () => {
+		expect(CAR_MODELS.map((m) => m.id)).toEqual([
+			'starray_em_i',
+			'ex5',
+			'monjaro_em_i',
+			'ex2',
+			'emgrand_l_em_i'
+		]);
 		expect(CAR_COLORS.map((c) => c.id)).toEqual([
 			'white',
 			'silver',
@@ -477,10 +484,28 @@ describe('carColors & i18n', () => {
 		expect(resolveCarColor(undefined).id).toBe('white');
 		expect(resolveCarColor('unknown').id).toBe('white');
 		expect(resolveCarColor('BLUE').id).toBe('blue');
-		for (const c of CAR_COLORS) {
-			expect(c.sideImage).toBeTruthy();
-			expect(c.topImage).toBeTruthy();
+		expect(resolveCarColor('turquoise', 'ex5').id).toBe('turquoise');
+		expect(resolveCarColor('gold', 'monjaro_em_i').id).toBe('gold');
+		expect(resolveCarColor('pink', 'ex2').id).toBe('pink');
+		expect(resolveCarColor('blue', 'emgrand_l_em_i').id).toBe('blue');
+		// unsupported color on another model falls back to white
+		expect(resolveCarColor('pink', 'starray_em_i').id).toBe('white');
+		for (const m of CAR_MODELS) {
+			for (const c of m.colors) {
+				expect(c.sideImage).toBeTruthy();
+				expect(c.topImage).toBeTruthy();
+			}
 		}
+	});
+
+	it('auto-detects Geely model from HA device model or name', () => {
+		expect(detectCarModel('Geely EX5')).toBe('ex5');
+		expect(detectCarModel('Galaxy E5')).toBe('ex5');
+		expect(detectCarModel('Monjaro EM-i')).toBe('monjaro_em_i');
+		expect(detectCarModel('Geely EX2')).toBe('ex2');
+		expect(detectCarModel('Emgrand L EM-i')).toBe('emgrand_l_em_i');
+		expect(detectCarModel('Starray EM-i')).toBe('starray_em_i');
+		expect(detectCarModel(undefined)).toBe('starray_em_i');
 	});
 
 	it('defaults language to English and supports Croatian', () => {

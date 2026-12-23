@@ -1,6 +1,6 @@
 import './index.svelte.ts';
 import { CAR_DEVICE, car, carRegistry, carStates } from './carFixtures';
-import type { CarColorId } from './carColors';
+import type { CarColorId, CarModelId } from './carColors';
 import type { GeelyCardConfig, HomeAssistant } from './types';
 
 // Lightweight <ha-icon> shim for standalone preview outside Home Assistant
@@ -25,6 +25,7 @@ if (!customElements.get('ha-icon')) {
 
 const params = new URLSearchParams(window.location.search);
 const preset = params.get('preset') ?? 'charging';
+const model = (params.get('model') || undefined) as CarModelId | undefined;
 const color = (params.get('color') ?? 'white') as CarColorId;
 const lang = (params.get('lang') ?? 'en') as 'en' | 'hr';
 const width = params.get('width');
@@ -99,6 +100,7 @@ const card = document.createElement('geely-connect-card') as HTMLElement & {
 
 card.setConfig({
 	type: 'custom:geely-connect-card',
+	model,
 	color,
 	language: lang
 });

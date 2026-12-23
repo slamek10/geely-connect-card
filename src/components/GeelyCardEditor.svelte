@@ -1,7 +1,14 @@
 <script lang="ts">
 	import type { GeelyCardConfig, HomeAssistant } from '../types';
 	import { carDevices, carDeviceName, type CarRegistryEntry } from '../carModel';
-	import { CAR_COLORS, DEFAULT_CAR_COLOR, type CarColorId } from '../carColors';
+	import {
+		CAR_MODELS,
+		DEFAULT_CAR_COLOR,
+		detectCarModel,
+		resolveCarModel,
+		type CarColorId,
+		type CarModelId
+	} from '../carColors';
 
 	let {
 		hass,
@@ -21,7 +28,18 @@
 		}));
 	});
 
-	let selectedColor = $derived<CarColorId>(config.color ?? DEFAULT_CAR_COLOR);
+	let activeModelDef = $derived.by(() => {
+		if (config.model) return resolveCarModel(config.model);
+		const devId = config.device_id || availableDevices[0]?.id;
+		const dev = devId ? hass?.devices?.[devId] : undefined;
+		return resolveCarModel(detectCarModel(dev?.model || dev?.name || config.name));
+	});
+
+	let selectedColor = $derived<CarColorId>(
+		activeModelDef.colors.some((c) => c.id === config.color)
+			? (config.color as CarColorId)
+			: DEFAULT_CAR_COLOR
+	);
 
 	function update(patch: Partial<GeelyCardConfig>) {
 		const next: GeelyCardConfig = { ...config, ...patch };
@@ -29,6 +47,7 @@
 			'device_id',
 			'entity_prefix',
 			'name',
+			'model',
 			'image',
 			'top_image',
 			'language',
@@ -37,6 +56,15 @@
 			if ((next[key] as string | undefined) === '') delete next[key];
 		}
 		onConfigChange(next);
+	}
+
+	function selectModel(value: string) {
+		const model = (value || undefined) as CarModelId | undefined;
+		const nextDef = resolveCarModel(model);
+		const keepColor = nextDef.colors.some((c) => c.id === config.color)
+			? config.color
+			: nextDef.colors[0].id;
+		update({ model, color: keepColor });
 	}
 </script>
 
@@ -55,19 +83,22 @@
 	</label>
 
 	<label class="field">
-		<span>Custom Name</span>
-		<input
-			type="text"
-			placeholder="Geely Starray EM-i"
-			value={config.name ?? ''}
-			oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
-		/>
+		<span>Vehicle Model</span>
+		<select
+			value={config.model ?? ''}
+			onchange={(e) => selectModel((e.currentTarget as HTMLSelectElement).value)}
+		>
+			<option value="">Auto-detect ({activeModelDef.name})</option>
+			{#each CAR_MODELS as m (m.id)}
+				<option value={m.id}>{m.name}</option>
+			{/each}
+		</select>
 	</label>
 
 	<div class="field">
-		<span>Vehicle Color</span>
+		<span>Vehicle Color ({activeModelDef.name})</span>
 		<div class="color-grid" role="radiogroup" aria-label="Vehicle Color">
-			{#each CAR_COLORS as opt (opt.id)}
+			{#each activeModelDef.colors as opt (opt.id)}
 				<button
 					type="button"
 					class="color-chip"
@@ -82,6 +113,16 @@
 			{/each}
 		</div>
 	</div>
+
+	<label class="field">
+		<span>Custom Name</span>
+		<input
+			type="text"
+			placeholder={activeModelDef.name}
+			value={config.name ?? ''}
+			oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
+		/>
+	</label>
 
 	<label class="field">
 		<span>Language</span>
