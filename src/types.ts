@@ -1,3 +1,18 @@
+import type { CarColorId, CarModelId } from './carColors';
+import type { CarAction } from './carActions';
+import type { LangCode } from './i18n';
+
+export type PanelId = 'climate' | 'body' | 'charging' | 'driving' | 'location' | 'service';
+
+export const ALL_PANELS: readonly PanelId[] = [
+	'climate',
+	'body',
+	'charging',
+	'driving',
+	'location',
+	'service'
+] as const;
+
 export interface HassEntity {
 	entity_id: string;
 	state: string;
@@ -42,6 +57,9 @@ export interface HomeAssistant {
 			volume?: string;
 		};
 	};
+	themes?: {
+		darkMode?: boolean;
+	};
 	language?: string;
 	locale?: {
 		language: string;
@@ -53,8 +71,6 @@ export interface HomeAssistant {
 	) => Promise<unknown>;
 	callWS?: <T = unknown>(msg: Record<string, unknown>) => Promise<T>;
 }
-
-import type { CarColorId, CarModelId } from './carColors';
 
 export interface GeelyCardConfig {
 	type: string;
@@ -68,14 +84,12 @@ export interface GeelyCardConfig {
 	model?: CarModelId;
 	/** Vehicle exterior color */
 	color?: CarColorId;
-	/** Custom side-view car image URL (overrides bundled Starray EM-i render) */
-	image?: string;
-	/** Custom top-down car image URL (overrides bundled Starray EM-i top view) */
-	top_image?: string;
 	/** Card display mode: 'full' (default) or 'compact' (mini dashboard card with popup) */
 	mode?: 'full' | 'compact';
 	/** Optional HA navigation path when tapping the car in compact mode (e.g. '/lovelace/car') */
 	tap_path?: string;
+	/** Card theme: 'dark' (default) | 'light' | 'auto' (follows HA darkMode) */
+	theme?: 'dark' | 'light' | 'auto';
 	/** Unit system: 'auto' (follow HA, default) | 'metric' | 'imperial' */
 	unit_system?: 'auto' | 'metric' | 'imperial';
 	/** Optional distance/speed unit override */
@@ -84,8 +98,26 @@ export interface GeelyCardConfig {
 	temperature_unit?: 'auto' | 'C' | 'F';
 	/** Optional tire pressure unit override */
 	pressure_unit?: 'auto' | 'bar' | 'psi' | 'kPa';
-	/** Language ('en' default | 'hr' | 'auto' to follow Home Assistant language) */
-	language?: 'en' | 'hr' | 'auto';
+	/** Language ('en' default | 'hr' | 'de' | 'sl' | 'pl' | 'es' | 'fr' | 'auto') */
+	language?: LangCode | 'auto';
+	/** Optional weather entity for rain + open windows/sunroof alert (e.g. 'weather.forecast_home') */
+	weather_entity?: string;
+	/** Optional sensor entity holding a human-readable street address */
+	address_entity?: string;
+	/** Optional wallbox/meter energy sensor (kWh) to compute charging cost */
+	charger_energy_entity?: string;
+	/** Optional electricity price per kWh (e.g. 0.15) */
+	electricity_price?: number;
+	/** Optional currency symbol for charging cost (default: '€') */
+	currency?: string;
+	/** Optional list of bento panels to hide */
+	hidden_panels?: PanelId[];
+	/** Optional custom list/order of quick actions to display */
+	quick_actions?: CarAction[];
+	/** Custom side-view car image URL (overrides bundled render) */
+	image?: string;
+	/** Custom top-down car image URL (overrides bundled top view) */
+	top_image?: string;
 	/** Show the header bar (default: true) */
 	show_header?: boolean;
 	/** Show the status chips bar (default: true) */

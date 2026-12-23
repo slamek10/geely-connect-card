@@ -5,7 +5,7 @@
 	 * location, and service telemetry with quick actions for geely_connect.
 	 */
 	import { onMount } from 'svelte';
-	import type { GeelyCardConfig, HomeAssistant } from '../types';
+	import type { GeelyCardConfig, HomeAssistant, PanelId } from '../types';
 	import {
 		OPENING_NAMES,
 		bodyStatus,
@@ -34,6 +34,7 @@
 	} from '../carActions';
 	import { createTranslator, resolveLang } from '../i18n';
 	import { detectCarModel, resolveCarModel } from '../carColors';
+	import { computeAlerts } from '../alerts';
 	import {
 		convertAltitude,
 		convertDistance,
@@ -152,9 +153,82 @@
 	}
 
 	const COMPACT_ACTION_ORDER: CarAction[] = ['lock', 'climate', 'defrost', 'charging', 'seat', 'trunk', 'ventilate', 'find'];
-	let compactActions = $derived(
-		COMPACT_ACTION_ORDER.filter((key) => Boolean(actions[key])).slice(0, 4)
+	let configuredActions = $derived<readonly CarAction[]>(
+		config?.quick_actions && config.quick_actions.length > 0 ? config.quick_actions : CAR_ACTIONS
 	);
+	let compactActions = $derived(
+		(config?.quick_actions && config.quick_actions.length > 0
+			? config.quick_actions
+			: COMPACT_ACTION_ORDER
+		)
+			.filter((key) => Boolean(actions[key]))
+			.slice(0, 4)
+	);
+
+	let hiddenPanelSet = $derived(new Set<PanelId>(config?.hidden_panels ?? []));
+	const showPanel = (id: PanelId) => !hiddenPanelSet.has(id);
+
+	let isLightTheme = $derived.by(() => {
+		if (config?.theme === 'light') return true;
+		if (config?.theme === 'auto') {
+			if (typeof hass?.themes?.darkMode === 'boolean') return !hass.themes.darkMode;
+			if (typeof window !== 'undefined') {
+				return window.matchMedia?.('(prefers-color-scheme: light)').matches ?? false;
+			}
+		}
+		return false;
+	});
+
+	let weatherState = $derived(
+		config?.weather_entity ? hass?.states?.[config.weather_entity]?.state : undefined
+	);
+	let alerts = $derived(car ? computeAlerts(car, weatherState) : []);
+
+	let addressText = $derived.by(() => {
+		const entityId = config?.address_entity;
+		if (!entityId) return undefined;
+		const st = hass?.states?.[entityId]?.state;
+		if (!st || st === 'unknown' || st === 'unavailable') return undefined;
+		return st;
+	});
+
+	let navigateUrl = $derived(
+		car?.lat !== undefined && car?.lon !== undefined
+			? `https://www.google.com/maps/dir/?api=1&destination=${car.lat},${car.lon}`
+			: undefined
+	);
+
+	let chargingCost = $derived.by(() => {
+		const price =
+			typeof config?.electricity_price === 'number' && Number.isFinite(config.electricity_price)
+				? config.electricity_price
+				: undefined;
+		const currency = config?.currency || '€';
+
+		let meterKwh: number | undefined;
+		if (config?.charger_energy_entity) {
+			const rawVal = Number(hass?.states?.[config.charger_energy_entity]?.state);
+			if (Number.isFinite(rawVal)) meterKwh = rawVal;
+		}
+		const meterCost = meterKwh !== undefined && price !== undefined ? meterKwh * price : undefined;
+
+		let estRemainingCost: number | undefined;
+		if (
+			car?.charging &&
+			car.chargePower !== undefined &&
+			car.timeToFull !== undefined &&
+			price !== undefined
+		) {
+			const remKwh = (car.chargePower * car.timeToFull) / 60;
+			if (remKwh > 0) estRemainingCost = remKwh * price;
+		}
+
+		if (meterKwh === undefined && estRemainingCost === undefined) return undefined;
+		return { meterKwh, meterCost, estRemainingCost, currency };
+	});
+
+	const fmtMoney = (val: number, currency: string) =>
+		`${new Intl.NumberFormat(langCode, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val)} ${currency}`;
 
 	let now = $state(Date.now());
 	onMount(() => {
@@ -646,6 +720,17 @@
 			</div>
 		{/if}
 
+		{#if alerts.length > 0}
+			<div class="alerts-bar">
+				{#each alerts as alert (alert.id)}
+					<div class="alert-banner {alert.level}" role="status">
+						<HaIcon icon={alert.icon} size="0.95rem" />
+						<span>{t(alert.messageKey)}</span>
+					</div>
+				{/each}
+			</div>
+		{/if}
+
 		<div class="layout">
 			<!-- LEFT COLUMN -->
 			<div class="left">
@@ -860,7 +945,7 @@
 					</div>
 				{:else}
 					<div class="actions-dock">
-						{#each CAR_ACTIONS as key (key)}
+						{#each configuredActions as key (key)}
 							{@const action = actions[key]}
 							{#if action}
 								{@const look = actionLook(key)}
@@ -884,6 +969,7 @@
 			<!-- RIGHT 3x2 BENTO GRID -->
 			<div class="bento">
 				<!-- 1. CLIMATE & CABIN -->
+				{#if showPanel('climate')}
 				<section class="panel">
 					<div class="panel-head">
 						<HaIcon icon="mdi:air-conditioner" size="0.95rem" style="color: var(--car-ev)" />
@@ -995,8 +1081,10 @@
 						)}
 					</div>
 				</section>
+				{/if}
 
 				<!-- 2. BODY, WINDOWS & TIRES -->
+				{#if showPanel('body')}
 				<section class="panel">
 					<div class="panel-head">
 						<HaIcon icon="mdi:car-door-lock" size="0.95rem" style="color: var(--car-ev)" />
@@ -1033,14 +1121,38 @@
 						{@render coverRow(t('car_sunshade'), 'sunshade', car.sunshade)}
 					</div>
 				</section>
+				{/if}
 
 				<!-- 3. CHARGING & BATTERY -->
+				{#if showPanel('charging')}
 				<section class="panel">
 					<div class="panel-head">
 						<HaIcon icon="mdi:ev-station" size="0.95rem" style="color: var(--car-ev)" />
 						<h2>{t('car_charging_panel')}</h2>
 					</div>
 					<div class="panel-body">
+						{#if chargingCost && (chargingCost.meterKwh !== undefined || chargingCost.estRemainingCost !== undefined)}
+							<div class="kpi-strip">
+								{#if chargingCost.meterKwh !== undefined}
+									<div class="kpi-box">
+										<div class="lbl">{t('car_meter_energy')}</div>
+										<div class="val ev">
+											{fmt(chargingCost.meterKwh, 1)} kWh{chargingCost.meterCost !== undefined
+												? ` · ${fmtMoney(chargingCost.meterCost, chargingCost.currency)}`
+												: ''}
+										</div>
+									</div>
+								{/if}
+								{#if chargingCost.estRemainingCost !== undefined}
+									<div class="kpi-box">
+										<div class="lbl">{t('car_est_to_full')}</div>
+										<div class="val">
+											~{fmtMoney(chargingCost.estRemainingCost, chargingCost.currency)}
+										</div>
+									</div>
+								{/if}
+							</div>
+						{/if}
 						{#if connectionText}
 							<div class="kv">
 								<span class="k">{t('car_status')}</span>
@@ -1122,8 +1234,10 @@
 						{@render row(t('car_hv_telemetry'), hvTelemetryText)}
 					</div>
 				</section>
+				{/if}
 
 				<!-- 4. DRIVING & CONSUMPTION -->
+				{#if showPanel('driving')}
 				<section class="panel">
 					<div class="panel-head">
 						<HaIcon icon="mdi:chart-donut" size="0.95rem" style="color: var(--car-ev)" />
@@ -1178,12 +1292,26 @@
 						)}
 					</div>
 				</section>
+				{/if}
 
 				<!-- 5. LOCATION -->
+				{#if showPanel('location')}
 				<section class="panel">
 					<div class="panel-head">
 						<HaIcon icon="mdi:map-marker" size="0.95rem" style="color: var(--car-ev)" />
 						<h2>{t('car_location')}</h2>
+						{#if navigateUrl}
+							<a
+								class="pill-btn nav-link"
+								href={navigateUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								title={t('car_navigate')}
+							>
+								<HaIcon icon="mdi:directions" size="0.8rem" />
+								{t('car_navigate')}
+							</a>
+						{/if}
 					</div>
 					<div class="panel-body">
 						{#if car.lat !== undefined && car.lon !== undefined}
@@ -1192,7 +1320,7 @@
 								onclick={() => openMoreInfo('location')}
 								aria-label={t('car_open_map')}
 							>
-								<MiniMap lat={car.lat} lon={car.lon} zoom={15} />
+								<MiniMap lat={car.lat} lon={car.lon} zoom={15} light={isLightTheme} />
 								<span class="map-cta">{t('car_open_map')} ↗</span>
 							</button>
 						{/if}
@@ -1201,14 +1329,17 @@
 							zoneName,
 							car.ids.location ? () => openMoreInfo('location') : undefined
 						)}
+						{@render row(t('car_address'), addressText)}
 						{@render row(
 							t('car_altitude'),
 							car.altitude !== undefined ? `${fmtAlt(car.altitude)} ${units.altitude}` : undefined
 						)}
 					</div>
 				</section>
+				{/if}
 
 				<!-- 6. DIAGNOSTICS & SERVICE -->
+				{#if showPanel('service')}
 				<section class="panel">
 					<div class="panel-head">
 						<HaIcon icon="mdi:wrench-outline" size="0.95rem" style="color: var(--car-ev)" />
@@ -1301,6 +1432,7 @@
 						)}
 					</div>
 				</section>
+				{/if}
 			</div>
 		</div>
 
@@ -1317,7 +1449,7 @@
 	{/if}
 {/snippet}
 
-<div class="geely-card-shell" class:compact-card={isCompact}>
+<div class="geely-card-shell" class:compact-card={isCompact} class:theme-light={isLightTheme}>
 	{#if !car || !hasEntities}
 		<div class="empty-state">
 			<div class="car-emblem">
@@ -1361,6 +1493,11 @@
 				</div>
 			</button>
 			<div class="compact-head-right">
+				{#each alerts as alert (alert.id)}
+					<span class="mini-alert {alert.level}" title={t(alert.messageKey)}>
+						<HaIcon icon={alert.icon} size="0.85rem" />
+					</span>
+				{/each}
 				{#if !car.allClosed}
 					<span class="mini-alert bad" title={openText}>
 						<HaIcon icon="mdi:car-door" size="0.85rem" />
@@ -1476,7 +1613,7 @@
 			if (e.target === e.currentTarget) popupOpen = false;
 		}}
 	>
-		<div class="popup-dialog geely-card-shell">
+		<div class="popup-dialog geely-card-shell" class:theme-light={isLightTheme}>
 			{@render fullDashboard(true)}
 		</div>
 	</div>
@@ -2878,6 +3015,154 @@
 		max-height: calc(100dvh - 2rem);
 		overflow-y: auto;
 		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+	}
+
+	.nav-link {
+		text-decoration: none;
+	}
+
+	.alerts-bar {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin-top: 0.5rem;
+	}
+
+	.alert-banner {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		padding: 0.36rem 0.68rem;
+		border-radius: 0.65rem;
+		font-size: 0.74rem;
+		font-weight: 550;
+		flex: 1 1 14rem;
+	}
+
+	.alert-banner.warn {
+		background: var(--car-warn-soft);
+		border: 1px solid rgba(245, 190, 79, 0.42);
+		color: var(--car-warn);
+	}
+
+	.alert-banner.bad {
+		background: var(--car-bad-soft);
+		border: 1px solid rgba(255, 107, 107, 0.45);
+		color: var(--car-bad);
+	}
+
+	.kpi-strip {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+		gap: 0.38rem;
+		margin-bottom: 0.4rem;
+		flex-shrink: 0;
+	}
+
+	.kpi-box {
+		background: rgba(0, 0, 0, 0.2);
+		border: 1px solid rgba(255, 255, 255, 0.06);
+		border-radius: 0.62rem;
+		padding: 0.38rem 0.5rem;
+	}
+
+	.kpi-box .lbl {
+		font-size: 0.62rem;
+		color: var(--car-dim);
+	}
+
+	.kpi-box .val {
+		font-size: 0.78rem;
+		font-weight: 650;
+		margin-top: 0.12rem;
+		white-space: nowrap;
+	}
+
+	.kpi-box .val.ev {
+		color: var(--car-ev);
+	}
+
+	/* ================= LIGHT THEME ================= */
+	.geely-card-shell.theme-light {
+		--car-ev: #0284c7;
+		--car-ev-soft: rgba(2, 132, 199, 0.12);
+		--car-ev-border: rgba(2, 132, 199, 0.35);
+		--car-fuel: #d97706;
+		--car-fuel-soft: rgba(217, 119, 6, 0.12);
+		--car-ok: #059669;
+		--car-ok-soft: rgba(5, 150, 105, 0.12);
+		--car-warn: #b45309;
+		--car-warn-soft: rgba(245, 158, 11, 0.14);
+		--car-bad: #dc2626;
+		--car-bad-soft: rgba(220, 38, 38, 0.12);
+		--car-heat: #ea580c;
+		--car-heat-soft: rgba(234, 88, 12, 0.16);
+		--car-cool-soft: rgba(2, 132, 199, 0.16);
+		--car-surface: rgba(15, 23, 42, 0.045);
+		--car-surface-hover: rgba(15, 23, 42, 0.085);
+		--car-border: rgba(15, 23, 42, 0.1);
+		--car-border-hi: rgba(15, 23, 42, 0.2);
+		--car-dim: rgba(15, 23, 42, 0.62);
+		--car-muted: rgba(15, 23, 42, 0.45);
+		background: linear-gradient(160deg, #f8fafc 0%, #eef2f6 100%);
+		border-color: rgba(15, 23, 42, 0.12);
+		color: #0f172a;
+	}
+
+	.theme-light .chip,
+	.theme-light .quick-btn,
+	.theme-light .tire-pill .p,
+	.theme-light .gauge-top b,
+	.theme-light .range-split-mini strong {
+		color: #0f172a;
+	}
+
+	.theme-light .hero-badge-tl,
+	.theme-light .plug-beacon {
+		background: rgba(255, 255, 255, 0.86);
+		color: #0f172a;
+	}
+
+	.theme-light .plug-beacon {
+		color: var(--car-ev);
+	}
+
+	.theme-light .climate-hero,
+	.theme-light .seat-card,
+	.theme-light .tire-pill,
+	.theme-light .kpi-box,
+	.theme-light .health-pill {
+		background: rgba(255, 255, 255, 0.72);
+		border-color: rgba(15, 23, 42, 0.09);
+	}
+
+	.theme-light .seg-mini,
+	.theme-light .cover-ctrl,
+	.theme-light .time-input {
+		background: rgba(15, 23, 42, 0.07);
+		color: #0f172a;
+		color-scheme: light;
+	}
+
+	.theme-light .seg-mini button.sel,
+	.theme-light .cover-ctrl button.sel {
+		background: #ffffff;
+		color: #0f172a;
+		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+	}
+
+	.theme-light .bar,
+	.theme-light .split-bar,
+	.theme-light .mini-bar {
+		background: rgba(15, 23, 42, 0.1);
+	}
+
+	.theme-light .kv {
+		border-bottom-color: rgba(15, 23, 42, 0.08);
+	}
+
+	.theme-light .toggle {
+		background: rgba(15, 23, 42, 0.22);
 	}
 
 	/* ================= MEDIUM CONTAINER (2-col bento) ================= */

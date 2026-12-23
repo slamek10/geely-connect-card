@@ -4,7 +4,12 @@
 	 * automatic Esri World Street Map fallback) centered on the vehicle's GPS
 	 * coordinates — zero API keys and zero external mapping SDK required.
 	 */
-	let { lat, lon, zoom = 15 }: { lat: number; lon: number; zoom?: number } = $props();
+	let {
+		lat,
+		lon,
+		zoom = 15,
+		light = false
+	}: { lat: number; lon: number; zoom?: number; light?: boolean } = $props();
 
 	const TILE_SIZE = 256;
 
@@ -52,7 +57,7 @@
 	}
 </script>
 
-<div class="mini-map" aria-hidden="true">
+<div class="mini-map" class:light aria-hidden="true">
 	<div class="tiles">
 		{#each tileGrid as tile (tile.key)}
 			<img
@@ -76,6 +81,14 @@
 		height: 100%;
 		overflow: hidden;
 		background: linear-gradient(150deg, #1b313a 0%, #11222b 100%);
+	}
+
+	.mini-map.light {
+		background: linear-gradient(150deg, #dde6ee 0%, #cbd7e2 100%);
+	}
+
+	.mini-map.light .tiles {
+		filter: none;
 	}
 
 	.tiles {

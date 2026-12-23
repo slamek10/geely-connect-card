@@ -24,6 +24,7 @@ import {
 } from './carActions';
 import { CAR_COLORS, CAR_MODELS, detectCarModel, resolveCarColor } from './carColors';
 import { createTranslator, resolveLang } from './i18n';
+import { computeAlerts } from './alerts';
 import {
 	convertAltitude,
 	convertDistance,
@@ -518,14 +519,50 @@ describe('carColors & i18n', () => {
 		expect(detectCarModel(undefined)).toBe('starray_em_i');
 	});
 
-	it('defaults language to English and supports Croatian', () => {
+	it('defaults language to English and supports all 7 European languages', () => {
 		expect(resolveLang(undefined)).toBe('en');
 		expect(resolveLang('en-US')).toBe('en');
-		expect(resolveLang('de')).toBe('en');
-		expect(resolveLang('hr')).toBe('hr');
 		expect(resolveLang('hr-HR')).toBe('hr');
+		expect(resolveLang('de-DE')).toBe('de');
+		expect(resolveLang('sl-SI')).toBe('sl');
+		expect(resolveLang('pl-PL')).toBe('pl');
+		expect(resolveLang('es-ES')).toBe('es');
+		expect(resolveLang('fr-FR')).toBe('fr');
 		expect(createTranslator('en')('car_total_range')).toBe('Total range');
 		expect(createTranslator('hr')('car_total_range')).toBe('Ukupni doseg');
+		expect(createTranslator('de')('car_total_range')).toBe('Gesamtreichweite');
+		expect(createTranslator('sl')('car_navigate')).toBe('Navigiraj');
+	});
+});
+
+describe('smart alerts', () => {
+	it('raises rain alert when windows or sunroof are open during rain', () => {
+		const m = model({ [car('cover', 'sunroof')]: 'open' });
+		expect(computeAlerts(m, 'rainy').map((a) => a.id)).toContain('rain_open');
+		expect(computeAlerts(m, 'sunny')).toEqual([]);
+	});
+
+	it('raises unlocked_away alert only when unlocked outside Home and not driving', () => {
+		const awayUnlocked = model({
+			[car('lock', 'doors')]: 'unlocked',
+			[car('device_tracker', 'location')]: 'not_home'
+		});
+		expect(computeAlerts(awayUnlocked).map((a) => a.id)).toContain('unlocked_away');
+
+		const homeUnlocked = model({
+			[car('lock', 'doors')]: 'unlocked',
+			[car('device_tracker', 'location')]: 'home'
+		});
+		expect(computeAlerts(homeUnlocked)).toEqual([]);
+	});
+
+	it('raises low_12v alert when 12V battery or voltage is low', () => {
+		expect(computeAlerts(model({ [car('sensor', '12v_battery')]: '22' })).map((a) => a.id)).toContain(
+			'low_12v'
+		);
+		expect(
+			computeAlerts(model({ [car('sensor', '12v_voltage')]: '11.5' })).map((a) => a.id)
+		).toContain('low_12v');
 	});
 });
 

@@ -1,6 +1,8 @@
 <script lang="ts">
-	import type { GeelyCardConfig, HomeAssistant } from '../types';
+	import { ALL_PANELS, type GeelyCardConfig, type HomeAssistant, type PanelId } from '../types';
 	import { carDevices, carDeviceName, type CarRegistryEntry } from '../carModel';
+	import { CAR_ACTIONS, type CarAction } from '../carActions';
+	import { SUPPORTED_LANGUAGES, type LangCode } from '../i18n';
 	import {
 		CAR_MODELS,
 		DEFAULT_CAR_COLOR,
@@ -41,6 +43,26 @@
 			: DEFAULT_CAR_COLOR
 	);
 
+	const PANEL_LABELS: Record<PanelId, string> = {
+		climate: 'Climate & Cabin',
+		body: 'Doors & Tires',
+		charging: 'Charging',
+		driving: 'Driving',
+		location: 'Location',
+		service: 'Diagnostics'
+	};
+
+	const ACTION_LABELS: Record<CarAction, string> = {
+		lock: 'Lock',
+		climate: 'Climate',
+		defrost: 'Defrost',
+		seat: 'Seat',
+		ventilate: 'Ventilate',
+		trunk: 'Trunk',
+		find: 'Find',
+		charging: 'Charging'
+	};
+
 	function update(patch: Partial<GeelyCardConfig>) {
 		const next: GeelyCardConfig = { ...config, ...patch };
 		for (const key of [
@@ -50,8 +72,13 @@
 			'model',
 			'mode',
 			'tap_path',
+			'theme',
 			'unit_system',
 			'pressure_unit',
+			'weather_entity',
+			'address_entity',
+			'charger_energy_entity',
+			'currency',
 			'image',
 			'top_image',
 			'language',
@@ -59,6 +86,11 @@
 		] as const) {
 			if ((next[key] as string | undefined) === '') delete next[key];
 		}
+		if (next.electricity_price !== undefined && !Number.isFinite(next.electricity_price)) {
+			delete next.electricity_price;
+		}
+		if (next.hidden_panels && next.hidden_panels.length === 0) delete next.hidden_panels;
+		if (next.quick_actions && next.quick_actions.length === 0) delete next.quick_actions;
 		onConfigChange(next);
 	}
 
@@ -70,6 +102,32 @@
 			: nextDef.colors[0].id;
 		update({ model, color: keepColor });
 	}
+
+	function togglePanel(panel: PanelId, visible: boolean) {
+		const hidden = new Set<PanelId>(config.hidden_panels ?? []);
+		if (visible) hidden.delete(panel);
+		else hidden.add(panel);
+		update({ hidden_panels: [...hidden] });
+	}
+
+	function toggleAction(action: CarAction, enabled: boolean) {
+		const current = new Set<CarAction>(
+			config.quick_actions && config.quick_actions.length > 0 ? config.quick_actions : CAR_ACTIONS
+		);
+		if (enabled) current.add(action);
+		else current.delete(action);
+		const ordered = CAR_ACTIONS.filter((a) => current.has(a));
+		update({
+			quick_actions: ordered.length === CAR_ACTIONS.length ? undefined : ordered
+		});
+	}
+
+	let activeActions = $derived(
+		new Set<CarAction>(
+			config.quick_actions && config.quick_actions.length > 0 ? config.quick_actions : CAR_ACTIONS
+		)
+	);
+	let hiddenPanels = $derived(new Set<PanelId>(config.hidden_panels ?? []));
 </script>
 
 <div class="editor">
@@ -128,19 +186,36 @@
 		/>
 	</label>
 
-	<label class="field">
-		<span>Display Mode</span>
-		<select
-			value={config.mode ?? 'full'}
-			onchange={(e) =>
-				update({
-					mode: (e.currentTarget as HTMLSelectElement).value as 'full' | 'compact'
-				})}
-		>
-			<option value="full">Full Dashboard (default)</option>
-			<option value="compact">Compact Mini Card (opens full popup on tap)</option>
-		</select>
-	</label>
+	<div class="row-2">
+		<label class="field">
+			<span>Display Mode</span>
+			<select
+				value={config.mode ?? 'full'}
+				onchange={(e) =>
+					update({
+						mode: (e.currentTarget as HTMLSelectElement).value as 'full' | 'compact'
+					})}
+			>
+				<option value="full">Full Dashboard</option>
+				<option value="compact">Compact Mini (+ popup)</option>
+			</select>
+		</label>
+
+		<label class="field">
+			<span>Theme</span>
+			<select
+				value={config.theme ?? 'dark'}
+				onchange={(e) =>
+					update({
+						theme: (e.currentTarget as HTMLSelectElement).value as 'dark' | 'light' | 'auto'
+					})}
+			>
+				<option value="dark">Dark (default)</option>
+				<option value="light">Light</option>
+				<option value="auto">Auto (Home Assistant)</option>
+			</select>
+		</label>
+	</div>
 
 	{#if config.mode === 'compact'}
 		<label class="field">
@@ -200,14 +275,107 @@
 			value={config.language ?? 'en'}
 			onchange={(e) =>
 				update({
-					language: (e.currentTarget as HTMLSelectElement).value as 'en' | 'hr' | 'auto'
+					language: (e.currentTarget as HTMLSelectElement).value as LangCode | 'auto'
 				})}
 		>
-			<option value="en">English (default)</option>
-			<option value="hr">Hrvatski (hr)</option>
+			{#each SUPPORTED_LANGUAGES as langOpt (langOpt.code)}
+				<option value={langOpt.code}>{langOpt.label}</option>
+			{/each}
 			<option value="auto">Auto (Home Assistant language)</option>
 		</select>
 	</label>
+
+	<div class="section-lbl">Smart Alerts & Optional Entities</div>
+
+	<div class="row-2">
+		<label class="field">
+			<span>Weather Entity (rain alert)</span>
+			<input
+				type="text"
+				placeholder="weather.forecast_home"
+				value={config.weather_entity ?? ''}
+				oninput={(e) => update({ weather_entity: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+
+		<label class="field">
+			<span>Address Entity (optional)</span>
+			<input
+				type="text"
+				placeholder="sensor.car_address"
+				value={config.address_entity ?? ''}
+				oninput={(e) => update({ address_entity: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+	</div>
+
+	<div class="row-3">
+		<label class="field">
+			<span>Charger Energy Entity (kWh)</span>
+			<input
+				type="text"
+				placeholder="sensor.wallbox_energy"
+				value={config.charger_energy_entity ?? ''}
+				oninput={(e) =>
+					update({ charger_energy_entity: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+
+		<label class="field">
+			<span>Price / kWh</span>
+			<input
+				type="number"
+				step="0.01"
+				min="0"
+				placeholder="0.15"
+				value={config.electricity_price ?? ''}
+				oninput={(e) => {
+					const raw = (e.currentTarget as HTMLInputElement).value;
+					update({ electricity_price: raw === '' ? undefined : Number(raw) });
+				}}
+			/>
+		</label>
+
+		<label class="field">
+			<span>Currency</span>
+			<input
+				type="text"
+				placeholder="€"
+				value={config.currency ?? ''}
+				oninput={(e) => update({ currency: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+	</div>
+
+	<div class="section-lbl">Visible Panels</div>
+	<div class="toggles">
+		{#each ALL_PANELS as panelId (panelId)}
+			<label class="check">
+				<input
+					type="checkbox"
+					checked={!hiddenPanels.has(panelId)}
+					onchange={(e) => togglePanel(panelId, (e.currentTarget as HTMLInputElement).checked)}
+				/>
+				<span>{PANEL_LABELS[panelId]}</span>
+			</label>
+		{/each}
+	</div>
+
+	<div class="section-lbl">Quick Actions</div>
+	<div class="toggles">
+		{#each CAR_ACTIONS as act (act)}
+			<label class="check">
+				<input
+					type="checkbox"
+					checked={activeActions.has(act)}
+					onchange={(e) => toggleAction(act, (e.currentTarget as HTMLInputElement).checked)}
+				/>
+				<span>{ACTION_LABELS[act]}</span>
+			</label>
+		{/each}
+	</div>
+
+	<div class="section-lbl">Advanced</div>
 
 	<label class="field">
 		<span>Entity Prefix Fallback (optional)</span>
@@ -219,25 +387,27 @@
 		/>
 	</label>
 
-	<label class="field">
-		<span>Custom Side Image URL (optional)</span>
-		<input
-			type="text"
-			placeholder="/local/my-geely-side.webp"
-			value={config.image ?? ''}
-			oninput={(e) => update({ image: (e.currentTarget as HTMLInputElement).value })}
-		/>
-	</label>
+	<div class="row-2">
+		<label class="field">
+			<span>Custom Side Image URL</span>
+			<input
+				type="text"
+				placeholder="/local/my-geely-side.webp"
+				value={config.image ?? ''}
+				oninput={(e) => update({ image: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
 
-	<label class="field">
-		<span>Custom Top-Down Image URL (optional)</span>
-		<input
-			type="text"
-			placeholder="/local/my-geely-top.webp"
-			value={config.top_image ?? ''}
-			oninput={(e) => update({ top_image: (e.currentTarget as HTMLInputElement).value })}
-		/>
-	</label>
+		<label class="field">
+			<span>Custom Top-Down Image URL</span>
+			<input
+				type="text"
+				placeholder="/local/my-geely-top.webp"
+				value={config.top_image ?? ''}
+				oninput={(e) => update({ top_image: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+	</div>
 
 	<div class="toggles">
 		<label class="check">
@@ -271,17 +441,28 @@
 	.editor {
 		display: flex;
 		flex-direction: column;
-		gap: 0.75rem;
+		gap: 0.72rem;
 		padding: 0.5rem 0;
 		font-family: var(--primary-font-family, system-ui, -apple-system, sans-serif);
 		color: var(--primary-text-color, inherit);
 	}
 
+	.section-lbl {
+		font-size: 0.72rem;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		opacity: 0.65;
+		padding-top: 0.35rem;
+		border-top: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+	}
+
 	.field {
 		display: flex;
 		flex-direction: column;
-		gap: 0.35rem;
-		font-size: 0.85rem;
+		gap: 0.3rem;
+		font-size: 0.84rem;
+		min-width: 0;
 	}
 
 	.field > span {
@@ -291,12 +472,13 @@
 
 	.field input,
 	.field select {
-		padding: 0.45rem 0.6rem;
+		padding: 0.42rem 0.55rem;
 		border-radius: 6px;
 		border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.35));
 		background: var(--card-background-color, transparent);
 		color: inherit;
 		font: inherit;
+		min-width: 0;
 	}
 
 	.color-grid {
@@ -354,18 +536,23 @@
 		gap: 0.55rem;
 	}
 
+	.row-3 {
+		display: grid;
+		grid-template-columns: 1.6fr 0.8fr 0.6fr;
+		gap: 0.5rem;
+	}
+
 	.toggles {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 1rem;
-		padding-top: 0.25rem;
+		gap: 0.65rem 1rem;
 	}
 
 	.check {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.4rem;
-		font-size: 0.85rem;
+		gap: 0.38rem;
+		font-size: 0.82rem;
 		cursor: pointer;
 	}
 </style>

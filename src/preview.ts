@@ -1,6 +1,7 @@
 import './index.svelte.ts';
 import { CAR_DEVICE, car, carRegistry, carStates } from './carFixtures';
 import type { CarColorId, CarModelId } from './carColors';
+import type { LangCode } from './i18n';
 import type { GeelyCardConfig, HomeAssistant } from './types';
 
 // Lightweight <ha-icon> shim for standalone preview outside Home Assistant
@@ -27,8 +28,9 @@ const params = new URLSearchParams(window.location.search);
 const preset = params.get('preset') ?? 'charging';
 const model = (params.get('model') || undefined) as CarModelId | undefined;
 const color = (params.get('color') ?? 'white') as CarColorId;
-const lang = (params.get('lang') ?? 'en') as 'en' | 'hr';
+const lang = (params.get('lang') ?? 'en') as LangCode;
 const mode = (params.get('mode') === 'compact' ? 'compact' : 'full') as 'full' | 'compact';
+const theme = (params.get('theme') || 'dark') as 'dark' | 'light' | 'auto';
 const unitSystem = (params.get('units') || undefined) as 'auto' | 'metric' | 'imperial' | undefined;
 const pressureUnit = (params.get('pressure') || undefined) as
 	| 'auto'
@@ -112,6 +114,7 @@ card.setConfig({
 	color,
 	language: lang,
 	mode,
+	theme,
 	unit_system: unitSystem,
 	pressure_unit: pressureUnit
 });
