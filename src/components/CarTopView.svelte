@@ -4,22 +4,24 @@
 	 * doors, tailgate, hood, and sunroof highlighted over it.
 	 */
 	import { fade } from 'svelte/transition';
-	import { resolveCarColor, type CarColorId } from '../carColors';
+	import { resolveCarColor, type CarColorId, type CarModelId } from '../carColors';
 	import type { OpenPart } from '../carModel';
 
 	let {
 		open = [],
 		alt = '',
 		src,
+		model,
 		color
 	}: {
 		open?: OpenPart[];
 		alt?: string;
 		src?: string;
+		model?: CarModelId;
 		color?: CarColorId;
 	} = $props();
 
-	let paint = $derived(resolveCarColor(color));
+	let paint = $derived(resolveCarColor(color, model));
 	let picture = $derived(src || paint.topImage);
 
 	const LENGTH = 208;

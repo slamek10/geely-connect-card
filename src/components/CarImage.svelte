@@ -4,17 +4,24 @@
 	 * Starray EM-i studio render in the selected exterior color; falls back to
 	 * an SVG SUV silhouette if a custom URL fails to load.
 	 */
-	import { resolveCarColor, type CarColorId } from '../carColors';
+	import { resolveCarColor, type CarColorId, type CarModelId } from '../carColors';
 	import HaIcon from './HaIcon.svelte';
 
 	let {
 		src,
+		model,
 		color,
 		charging = false,
 		alt
-	}: { src?: string; color?: CarColorId; charging?: boolean; alt: string } = $props();
+	}: {
+		src?: string;
+		model?: CarModelId;
+		color?: CarColorId;
+		charging?: boolean;
+		alt: string;
+	} = $props();
 
-	let paint = $derived(resolveCarColor(color));
+	let paint = $derived(resolveCarColor(color, model));
 	let picture = $derived(src || paint.sideImage);
 	let failed = $state(false);
 	$effect(() => {

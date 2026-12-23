@@ -1,7 +1,14 @@
 <script lang="ts">
 	import type { GeelyCardConfig, HomeAssistant } from '../types';
 	import { carDevices, carDeviceName, type CarRegistryEntry } from '../carModel';
-	import { CAR_COLORS, DEFAULT_CAR_COLOR, type CarColorId } from '../carColors';
+	import {
+		CAR_MODELS,
+		DEFAULT_CAR_COLOR,
+		detectCarModel,
+		resolveCarModel,
+		type CarColorId,
+		type CarModelId
+	} from '../carColors';
 
 	let {
 		hass,
@@ -21,7 +28,18 @@
 		}));
 	});
 
-	let selectedColor = $derived<CarColorId>(config.color ?? DEFAULT_CAR_COLOR);
+	let activeModelDef = $derived.by(() => {
+		if (config.model) return resolveCarModel(config.model);
+		const devId = config.device_id || availableDevices[0]?.id;
+		const dev = devId ? hass?.devices?.[devId] : undefined;
+		return resolveCarModel(detectCarModel(dev?.model || dev?.name || config.name));
+	});
+
+	let selectedColor = $derived<CarColorId>(
+		activeModelDef.colors.some((c) => c.id === config.color)
+			? (config.color as CarColorId)
+			: DEFAULT_CAR_COLOR
+	);
 
 	function update(patch: Partial<GeelyCardConfig>) {
 		const next: GeelyCardConfig = { ...config, ...patch };
@@ -29,6 +47,11 @@
 			'device_id',
 			'entity_prefix',
 			'name',
+			'model',
+			'mode',
+			'tap_path',
+			'unit_system',
+			'pressure_unit',
 			'image',
 			'top_image',
 			'language',
@@ -37,6 +60,15 @@
 			if ((next[key] as string | undefined) === '') delete next[key];
 		}
 		onConfigChange(next);
+	}
+
+	function selectModel(value: string) {
+		const model = (value || undefined) as CarModelId | undefined;
+		const nextDef = resolveCarModel(model);
+		const keepColor = nextDef.colors.some((c) => c.id === config.color)
+			? config.color
+			: nextDef.colors[0].id;
+		update({ model, color: keepColor });
 	}
 </script>
 
@@ -55,19 +87,22 @@
 	</label>
 
 	<label class="field">
-		<span>Custom Name</span>
-		<input
-			type="text"
-			placeholder="Geely Starray EM-i"
-			value={config.name ?? ''}
-			oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
-		/>
+		<span>Vehicle Model</span>
+		<select
+			value={config.model ?? ''}
+			onchange={(e) => selectModel((e.currentTarget as HTMLSelectElement).value)}
+		>
+			<option value="">Auto-detect ({activeModelDef.name})</option>
+			{#each CAR_MODELS as m (m.id)}
+				<option value={m.id}>{m.name}</option>
+			{/each}
+		</select>
 	</label>
 
 	<div class="field">
-		<span>Vehicle Color</span>
+		<span>Vehicle Color ({activeModelDef.name})</span>
 		<div class="color-grid" role="radiogroup" aria-label="Vehicle Color">
-			{#each CAR_COLORS as opt (opt.id)}
+			{#each activeModelDef.colors as opt (opt.id)}
 				<button
 					type="button"
 					class="color-chip"
@@ -81,6 +116,82 @@
 				</button>
 			{/each}
 		</div>
+	</div>
+
+	<label class="field">
+		<span>Custom Name</span>
+		<input
+			type="text"
+			placeholder={activeModelDef.name}
+			value={config.name ?? ''}
+			oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
+		/>
+	</label>
+
+	<label class="field">
+		<span>Display Mode</span>
+		<select
+			value={config.mode ?? 'full'}
+			onchange={(e) =>
+				update({
+					mode: (e.currentTarget as HTMLSelectElement).value as 'full' | 'compact'
+				})}
+		>
+			<option value="full">Full Dashboard (default)</option>
+			<option value="compact">Compact Mini Card (opens full popup on tap)</option>
+		</select>
+	</label>
+
+	{#if config.mode === 'compact'}
+		<label class="field">
+			<span>Tap Navigation Path (optional — leave empty for built-in popup)</span>
+			<input
+				type="text"
+				placeholder="/lovelace/car"
+				value={config.tap_path ?? ''}
+				oninput={(e) => update({ tap_path: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+	{/if}
+
+	<div class="row-2">
+		<label class="field">
+			<span>Unit System</span>
+			<select
+				value={config.unit_system ?? 'auto'}
+				onchange={(e) =>
+					update({
+						unit_system: (e.currentTarget as HTMLSelectElement).value as
+							| 'auto'
+							| 'metric'
+							| 'imperial'
+					})}
+			>
+				<option value="auto">Auto (Home Assistant)</option>
+				<option value="metric">Metric (km, °C, bar)</option>
+				<option value="imperial">Imperial (mi, °F, psi)</option>
+			</select>
+		</label>
+
+		<label class="field">
+			<span>Tire Pressure Unit</span>
+			<select
+				value={config.pressure_unit ?? 'auto'}
+				onchange={(e) =>
+					update({
+						pressure_unit: (e.currentTarget as HTMLSelectElement).value as
+							| 'auto'
+							| 'bar'
+							| 'psi'
+							| 'kPa'
+					})}
+			>
+				<option value="auto">Auto</option>
+				<option value="bar">bar</option>
+				<option value="psi">psi</option>
+				<option value="kPa">kPa</option>
+			</select>
+		</label>
 	</div>
 
 	<label class="field">
@@ -235,6 +346,12 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.row-2 {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.55rem;
 	}
 
 	.toggles {

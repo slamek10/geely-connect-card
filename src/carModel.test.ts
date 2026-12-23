@@ -22,8 +22,18 @@ import {
 	timeCall,
 	toggleCall
 } from './carActions';
-import { CAR_COLORS, resolveCarColor } from './carColors';
+import { CAR_COLORS, CAR_MODELS, detectCarModel, resolveCarColor } from './carColors';
 import { createTranslator, resolveLang } from './i18n';
+import {
+	convertAltitude,
+	convertDistance,
+	convertPressure,
+	convertSpeed,
+	convertTemperature,
+	convertVolume,
+	pressureDigits,
+	resolveUnits
+} from './units';
 
 const model = (changes = {}, registry = carRegistry()) =>
 	carModel(carStates(changes), registry, CAR_DEVICE, 'Geely Starray EM-i');
@@ -465,7 +475,14 @@ describe('openParts', () => {
 });
 
 describe('carColors & i18n', () => {
-	it('provides all 6 official Geely Starray EM-i paint finishes with white as default', () => {
+	it('provides all 5 Geely models and their official paint finishes', () => {
+		expect(CAR_MODELS.map((m) => m.id)).toEqual([
+			'starray_em_i',
+			'ex5',
+			'monjaro_em_i',
+			'ex2',
+			'emgrand_l_em_i'
+		]);
 		expect(CAR_COLORS.map((c) => c.id)).toEqual([
 			'white',
 			'silver',
@@ -477,10 +494,28 @@ describe('carColors & i18n', () => {
 		expect(resolveCarColor(undefined).id).toBe('white');
 		expect(resolveCarColor('unknown').id).toBe('white');
 		expect(resolveCarColor('BLUE').id).toBe('blue');
-		for (const c of CAR_COLORS) {
-			expect(c.sideImage).toBeTruthy();
-			expect(c.topImage).toBeTruthy();
+		expect(resolveCarColor('turquoise', 'ex5').id).toBe('turquoise');
+		expect(resolveCarColor('gold', 'monjaro_em_i').id).toBe('gold');
+		expect(resolveCarColor('pink', 'ex2').id).toBe('pink');
+		expect(resolveCarColor('blue', 'emgrand_l_em_i').id).toBe('blue');
+		// unsupported color on another model falls back to white
+		expect(resolveCarColor('pink', 'starray_em_i').id).toBe('white');
+		for (const m of CAR_MODELS) {
+			for (const c of m.colors) {
+				expect(c.sideImage).toBeTruthy();
+				expect(c.topImage).toBeTruthy();
+			}
 		}
+	});
+
+	it('auto-detects Geely model from HA device model or name', () => {
+		expect(detectCarModel('Geely EX5')).toBe('ex5');
+		expect(detectCarModel('Galaxy E5')).toBe('ex5');
+		expect(detectCarModel('Monjaro EM-i')).toBe('monjaro_em_i');
+		expect(detectCarModel('Geely EX2')).toBe('ex2');
+		expect(detectCarModel('Emgrand L EM-i')).toBe('emgrand_l_em_i');
+		expect(detectCarModel('Starray EM-i')).toBe('starray_em_i');
+		expect(detectCarModel(undefined)).toBe('starray_em_i');
 	});
 
 	it('defaults language to English and supports Croatian', () => {
@@ -491,5 +526,54 @@ describe('carColors & i18n', () => {
 		expect(resolveLang('hr-HR')).toBe('hr');
 		expect(createTranslator('en')('car_total_range')).toBe('Total range');
 		expect(createTranslator('hr')('car_total_range')).toBe('Ukupni doseg');
+	});
+});
+
+describe('units', () => {
+	it('auto-detects metric and imperial from HA unit_system and respects overrides', () => {
+		expect(resolveUnits({}, undefined)).toEqual({
+			distance: 'km',
+			speed: 'km/h',
+			temperature: '°C',
+			pressure: 'bar',
+			altitude: 'm',
+			volume: 'L'
+		});
+		const imperialHass = {
+			states: {},
+			config: { unit_system: { length: 'mi', temperature: '°F' } },
+			callService: async () => {}
+		};
+		expect(resolveUnits({ unit_system: 'auto' }, imperialHass)).toEqual({
+			distance: 'mi',
+			speed: 'mph',
+			temperature: '°F',
+			pressure: 'psi',
+			altitude: 'ft',
+			volume: 'gal'
+		});
+		expect(resolveUnits({ unit_system: 'metric', pressure_unit: 'kPa' }, imperialHass)).toEqual({
+			distance: 'km',
+			speed: 'km/h',
+			temperature: '°C',
+			pressure: 'kPa',
+			altitude: 'm',
+			volume: 'L'
+		});
+	});
+
+	it('converts distance, speed, temperature, pressure, altitude, and volume accurately', () => {
+		expect(Math.round(convertDistance(100, 'mi', 'km')!)).toBe(62);
+		expect(Math.round(convertDistance(62.1371, 'km', 'mi')!)).toBe(100);
+		expect(Math.round(convertSpeed(100, 'mph', 'km/h')!)).toBe(62);
+		expect(Math.round(convertTemperature(20, '°F', '°C')!)).toBe(68);
+		expect(Math.round(convertTemperature(68, '°C', '°F')!)).toBe(20);
+		expect(Number(convertPressure(2.6, 'psi', 'bar')!.toFixed(1))).toBe(37.7);
+		expect(Math.round(convertPressure(2.61, 'kPa', 'bar')!)).toBe(261);
+		expect(Math.round(convertAltitude(100, 'ft', 'm')!)).toBe(328);
+		expect(Number(convertVolume(50, 'gal', 'L')!.toFixed(1))).toBe(13.2);
+		expect(pressureDigits('bar')).toBe(2);
+		expect(pressureDigits('psi')).toBe(1);
+		expect(pressureDigits('kPa')).toBe(0);
 	});
 });

@@ -38,7 +38,14 @@ The card brings your entire vehicle into a single responsive dashboard (or popup
 - **Driving & Consumption** — electric vs. fuel mileage split bar, average & last trip consumption, Trip A/B, and average speed.
 - **Location** — dark map preview centered on the vehicle's GPS coordinates (tap to open Home Assistant's native interactive map dialog), current zone, and altitude.
 - **Diagnostics & Service** — engine oil health and 12 V battery health bars, service countdown (days & km), engine status/RPM/coolant temperature, engine hours to service, and driver seatbelt status.
-- **6 Official Geely Exterior Colors** — choose from official Geely Starray EM-i studio renders in *Alpine White*, *Cloudveil Silver*, *Volcanic Grey*, *Polar Black*, *Glacier Blue*, and *Jungle Green*, or supply your own custom image URLs.
+- **5 Official Geely Models & 28 Exterior Colors** — official studio renders with automatic model detection from Home Assistant:
+  - **Geely Starray EM-i** (*Alpine White, Cloudveil Silver, Volcanic Grey, Polar Black, Glacier Blue, Jungle Green*)
+  - **Geely EX5 / Galaxy E5** (*Snowy White, Moonlight Silver, Ash Grey, Carbon Black, Turquoise Green, Jungle Green*)
+  - **Geely Monjaro EM-i** (*Cloud White, Lunar Grey, Night Black, Sky Blue, Sunlight Gold*)
+  - **Geely EX2** (*Moon White, Star Silver, Comet Grey, Aurora Green, Nebula Beige, Nova Pink*)
+  - **Geely Emgrand L EM-i** (*Alpine White, Cloudveil Silver, Volcanic Grey, Polar Black, Glacier Blue*)
+- **Compact "Mini" Mode (`mode: compact`)** — space-saving card for your main dashboard with vehicle image, range, battery/fuel gauges, status alerts, and 4 quick actions. Tapping the card opens a **built-in full-screen popup** (no `browser_mod` required!) or navigates to a custom `tap_path`.
+- **Automatic & Manual Units** — follows your Home Assistant unit system (`auto`), or switch manually between `metric` (`km`, `km/h`, `°C`, `bar`, `m`, `L`) and `imperial` (`mi`, `mph`, `°F`, `psi`, `ft`, `gal`), plus independent tire pressure unit (`bar`, `psi`, `kPa`).
 - **English & Croatian UI** — defaults to **English (`en`)**, with **Croatian (`hr`)** and **`auto`** (follows your Home Assistant UI language).
 
 ---
@@ -107,7 +114,12 @@ type: custom:geely-connect-card
 device_id: f26fa7c0geely # Optional: HA device_id (only needed if you have multiple Geely cars)
 entity_prefix: garaza_geely_starray_em_i # Optional: fallback entity_id prefix if auto-discovery doesn't match
 name: Geely Starray EM-i # Optional: custom display title
-color: white # Optional: 'white' (default) | 'silver' | 'grey' | 'black' | 'blue' | 'green'
+model: starray_em_i # Optional: auto-detected | 'starray_em_i' | 'ex5' | 'monjaro_em_i' | 'ex2' | 'emgrand_l_em_i'
+color: white # Optional: official paint color for the selected model (default: 'white')
+mode: full # Optional: 'full' (default) | 'compact' (mini card with built-in full-screen popup)
+tap_path: /lovelace/car # Optional (compact mode): navigate to a HA view instead of opening built-in popup
+unit_system: auto # Optional: 'auto' (default, follows HA) | 'metric' | 'imperial'
+pressure_unit: auto # Optional: 'auto' (default) | 'bar' | 'psi' | 'kPa'
 language: en # Optional: 'en' (default) | 'hr' | 'auto'
 image: /local/my-geely-side.webp # Optional: custom side-view image URL
 top_image: /local/my-geely-top.webp # Optional: custom top-down image URL
@@ -116,16 +128,15 @@ show_chips: true # Optional (default: true)
 show_footer: true # Optional (default: true)
 ```
 
-### Available Exterior Colors
+### Supported Models & Exterior Colors
 
-| Config value | Paint name |
+| Model (`model`) | Available `color` values |
 | --- | --- |
-| `white` | Alpine White *(default)* |
-| `silver` | Cloudveil Silver |
-| `grey` | Volcanic Grey |
-| `black` | Polar Black |
-| `blue` | Glacier Blue |
-| `green` | Jungle Green |
+| `starray_em_i` *(default)* | `white`, `silver`, `grey`, `black`, `blue`, `green` |
+| `ex5` | `white`, `silver`, `grey`, `black`, `turquoise`, `green` |
+| `monjaro_em_i` | `white`, `grey`, `black`, `blue`, `gold` |
+| `ex2` | `white`, `silver`, `grey`, `green`, `beige`, `pink` |
+| `emgrand_l_em_i` | `white`, `silver`, `grey`, `black`, `blue` |
 
 ### Languages
 
