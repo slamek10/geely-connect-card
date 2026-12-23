@@ -60,6 +60,7 @@
 		seat: 'Seat',
 		ventilate: 'Ventilate',
 		trunk: 'Trunk',
+		frunk: 'Frunk',
 		find: 'Find',
 		charging: 'Charging'
 	};

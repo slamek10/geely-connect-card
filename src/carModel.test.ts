@@ -13,9 +13,12 @@ import {
 } from './carModel';
 import { CAR_DEVICE, CAR_ENTITY_IDS, car, carRegistry, carStates } from './carFixtures';
 import {
+	CAR_ACTIONS,
 	carActions,
+	climatePresetCall,
 	climateTempCall,
 	coverCall,
+	numberCall,
 	refreshCall,
 	seatCall,
 	selectCall,
@@ -659,5 +662,72 @@ describe('dual-tariff electricity cost', () => {
 		});
 		expect(res?.activeTariff).toBe('high');
 		expect(res?.estRemainingCost).toBeCloseTo(1.5, 2);
+	});
+});
+
+describe('v0.4 geely_connect API features', () => {
+	it('reads climate preset_modes and builds set_preset_mode call', () => {
+		const m = model();
+		const climateId = m.ids.climate!;
+		const states = carStates();
+		states[climateId] = {
+			...states[climateId],
+			attributes: {
+				...states[climateId].attributes,
+				preset_modes: ['none', 'rapid_warming', 'rapid_cooling'],
+				preset_mode: 'rapid_warming'
+			}
+		};
+		const withPresets = carModel(states, carRegistry(), CAR_DEVICE);
+		expect(withPresets.climatePresets).toEqual(['none', 'rapid_warming', 'rapid_cooling']);
+		expect(withPresets.climatePreset).toBe('rapid_warming');
+		expect(m.climatePresets).toEqual([]);
+		expect(climatePresetCall('climate.car', 'rapid_cooling')).toEqual({
+			domain: 'climate',
+			service: 'set_preset_mode',
+			data: { entity_id: 'climate.car', preset_mode: 'rapid_cooling' }
+		});
+	});
+
+	it('reads charge limit, V2L discharge limit, V2L power, and frunk action', () => {
+		const states = carStates();
+		const registry = carRegistry();
+		const add = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => {
+			states[entity_id] = { entity_id, state, attributes };
+			registry[entity_id] = {
+				entity_id,
+				platform: 'geely_connect',
+				device_id: CAR_DEVICE
+			};
+		};
+		add(car('number', 'charge_limit'), '80', { min: 50, max: 100, step: 5 });
+		add(car('number', 'discharge_limit'), '20', { min: 15, max: 80, step: 5 });
+		add(car('button', 'unlock_frunk'), 'unknown');
+		states[car('sensor', 'discharge_current')] = {
+			...states[car('sensor', 'discharge_current')],
+			state: '10'
+		};
+		states[car('sensor', 'discharge_voltage')] = {
+			...states[car('sensor', 'discharge_voltage')],
+			state: '230'
+		};
+
+		const m = carModel(states, registry, CAR_DEVICE);
+		expect(m.chargeLimit).toMatchObject({ value: 80, min: 50, max: 100, step: 5, editable: true });
+		expect(m.dischargeLimit).toMatchObject({ value: 20, min: 15, max: 80, step: 5, editable: true });
+		expect(m.v2lPowerKw).toBeCloseTo(2.3, 2);
+
+		const acts = carActions(m);
+		expect(acts.frunk).toEqual({
+			call: { domain: 'button', service: 'press', data: { entity_id: car('button', 'unlock_frunk') } },
+			active: false,
+			confirm: true
+		});
+		expect(numberCall(car('number', 'charge_limit'), 90)).toEqual({
+			domain: 'number',
+			service: 'set_value',
+			data: { entity_id: car('number', 'charge_limit'), value: 90 }
+		});
+		expect(CAR_ACTIONS).toContain('frunk');
 	});
 });

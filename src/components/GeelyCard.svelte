@@ -23,8 +23,10 @@
 		CAR_ACTIONS,
 		CONFIRM_MS,
 		carActions,
+		climatePresetCall,
 		climateTempCall,
 		coverCall,
+		numberCall,
 		refreshCall,
 		selectCall,
 		timeCall,
@@ -357,6 +359,7 @@
 		seat: { icon: 'mdi:car-seat-heater', label: 'car_seat_action', heat: true },
 		ventilate: { icon: 'mdi:window-shutter-open', label: 'car_ventilate_action' },
 		trunk: { icon: 'mdi:car-back', label: 'car_trunk_action' },
+		frunk: { icon: 'mdi:car-hood', label: 'car_frunk_action' },
 		find: { icon: 'mdi:car-search-outline', label: 'car_find_action' },
 		charging: { icon: 'mdi:ev-station', label: 'car_charging_action' }
 	};
@@ -388,6 +391,39 @@
 		const entity_id = car?.ids[key];
 		if (locked || !entity_id || !value) return;
 		void run(`time-${key}`, timeCall(entity_id, value));
+	}
+
+	function setClimatePreset(preset: string) {
+		const entity_id = car?.ids.climate;
+		if (locked || !entity_id) return;
+		const target =
+			car?.climatePreset === preset && car.climatePresets.includes('none') ? 'none' : preset;
+		void run(`preset-${preset}`, climatePresetCall(entity_id, target));
+	}
+
+	function presetLabel(preset: string): string {
+		const norm = preset.toLowerCase().replace(/[\s-]+/g, '_');
+		if (norm.includes('rapid_warm') || norm.includes('quick_heat')) return t('car_preset_rapid_warming');
+		if (norm.includes('rapid_cool') || norm.includes('quick_cool')) return t('car_preset_rapid_cooling');
+		if (norm === 'none' || norm === 'normal') return t('car_preset_none');
+		return preset;
+	}
+
+	function presetTone(preset: string): 'heat' | 'cool' | 'neutral' {
+		const norm = preset.toLowerCase();
+		if (norm.includes('warm') || norm.includes('heat')) return 'heat';
+		if (norm.includes('cool')) return 'cool';
+		return 'neutral';
+	}
+
+	let draftChargeLimit = $state<number | undefined>();
+	let draftDischargeLimit = $state<number | undefined>();
+
+	function commitNumberLimit(kind: 'charge' | 'discharge', entity_id: string | undefined, value: number) {
+		if (kind === 'charge') draftChargeLimit = undefined;
+		else draftDischargeLimit = undefined;
+		if (locked || !entity_id || !Number.isFinite(value)) return;
+		void run(`num-${kind}`, numberCall(entity_id, value));
 	}
 
 	const TIRE_NAMES: Record<Tire['position'], string> = {
@@ -618,6 +654,7 @@
 						<span class="live-dot" class:offline={car.connected === false}></span>
 						<span>
 							{[
+								car.connected === false ? t('car_offline') : '',
 								car.reportedAt !== undefined
 									? `${t('car_reported')} ${ago(car.reportedAt)}`
 									: '',
@@ -1034,6 +1071,34 @@
 							</div>
 						{/if}
 
+						{#if car.ids.climate && car.climatePresets.length > 0}
+							<div class="preset-row" role="group" aria-label="Climate presets">
+								{#each car.climatePresets.filter((p) => p.toLowerCase() !== 'none') as preset (preset)}
+									{@const tone = presetTone(preset)}
+									{@const active = car.climatePreset === preset}
+									<button
+										type="button"
+										class="preset-btn"
+										class:active
+										class:heat={tone === 'heat'}
+										class:cool={tone === 'cool'}
+										disabled={locked || busy[`preset-${preset}`]}
+										onclick={() => setClimatePreset(preset)}
+									>
+										<HaIcon
+											icon={tone === 'heat'
+												? 'mdi:fire'
+												: tone === 'cool'
+													? 'mdi:snowflake'
+													: 'mdi:fan'}
+											size="0.82rem"
+										/>
+										<span>{presetLabel(preset)}</span>
+									</button>
+								{/each}
+							</div>
+						{/if}
+
 						{#if hasSeats}
 							<div class="seat-matrix">
 								{#if car.seatHeatDriver || car.seatVentDriver}
@@ -1227,6 +1292,79 @@
 								</div>
 							</div>
 						{/if}
+
+						{#if car.chargeLimit}
+							<div class="kv limit-kv">
+								<span class="k">{t('car_charge_limit')}</span>
+								{#if car.chargeLimit.editable && car.chargeLimit.entity_id}
+									{@const lim = car.chargeLimit}
+									<div class="limit-ctrl">
+										<input
+											type="range"
+											class="limit-slider"
+											min={lim.min}
+											max={lim.max}
+											step={lim.step}
+											value={draftChargeLimit ?? lim.value}
+											disabled={locked || busy['num-charge']}
+											aria-label={t('car_charge_limit')}
+											oninput={(e) =>
+												(draftChargeLimit = Number((e.currentTarget as HTMLInputElement).value))}
+											onchange={(e) =>
+												commitNumberLimit(
+													'charge',
+													lim.entity_id,
+													Number((e.currentTarget as HTMLInputElement).value)
+												)}
+										/>
+										<span class="v ev">{fmt(draftChargeLimit ?? lim.value)} %</span>
+									</div>
+								{:else}
+									<span class="v ev">{fmt(car.chargeLimit.value)} %</span>
+								{/if}
+							</div>
+						{/if}
+
+						{#if car.dischargeLimit}
+							<div class="kv limit-kv">
+								<span class="k">{t('car_v2l_limit')}</span>
+								{#if car.dischargeLimit.editable && car.dischargeLimit.entity_id}
+									{@const v2l = car.dischargeLimit}
+									<div class="limit-ctrl">
+										<input
+											type="range"
+											class="limit-slider"
+											min={v2l.min}
+											max={v2l.max}
+											step={v2l.step}
+											value={draftDischargeLimit ?? v2l.value}
+											disabled={locked || busy['num-discharge']}
+											aria-label={t('car_v2l_limit')}
+											oninput={(e) =>
+												(draftDischargeLimit = Number((e.currentTarget as HTMLInputElement).value))}
+											onchange={(e) =>
+												commitNumberLimit(
+													'discharge',
+													v2l.entity_id,
+													Number((e.currentTarget as HTMLInputElement).value)
+												)}
+										/>
+										<span class="v">{fmt(draftDischargeLimit ?? v2l.value)} %</span>
+									</div>
+								{:else}
+									<span class="v">{fmt(car.dischargeLimit.value)} %</span>
+								{/if}
+							</div>
+						{/if}
+
+						{@render row(
+							t('car_v2l_discharge'),
+							car.v2lPowerKw !== undefined
+								? `${fmt(car.v2lPowerKw, 2)} kW${car.dischargeCurrent !== undefined ? ` · ${fmt(car.dischargeCurrent, 1)} A` : ''}`
+								: undefined,
+							undefined,
+							'ev'
+						)}
 
 						{@render row(
 							t('car_battery_temp_maint'),
@@ -3095,6 +3233,79 @@
 	.tariff-badge.low {
 		background: rgba(91, 224, 157, 0.18);
 		color: var(--car-ok);
+	}
+
+	/* Climate Presets */
+	.preset-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin-top: 0.1rem;
+	}
+
+	.preset-btn {
+		flex: 1 1 0;
+		min-width: 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.35rem;
+		padding: 0.36rem 0.55rem;
+		border-radius: 0.55rem;
+		border: 1px solid var(--car-border);
+		background: rgba(255, 255, 255, 0.04);
+		color: var(--car-dim);
+		font-size: 0.72rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: all 140ms ease;
+	}
+
+	.preset-btn:hover:not(:disabled) {
+		border-color: var(--car-border-hi);
+		color: inherit;
+	}
+
+	.preset-btn.active.heat {
+		background: var(--car-heat-soft);
+		border-color: rgba(255, 126, 71, 0.5);
+		color: #ffb18d;
+	}
+
+	.preset-btn.active.cool {
+		background: var(--car-cool-soft);
+		border-color: var(--car-ev-border);
+		color: var(--car-ev);
+	}
+
+	.preset-btn.active {
+		background: var(--car-ev-soft);
+		border-color: var(--car-ev-border);
+		color: var(--car-ev);
+	}
+
+	.theme-light .preset-btn {
+		background: rgba(255, 255, 255, 0.72);
+		color: #0f172a;
+	}
+
+	.theme-light .preset-btn.active.heat {
+		background: var(--car-heat-soft);
+		color: var(--car-heat);
+	}
+
+	/* Charge & V2L Limit Sliders */
+	.limit-ctrl {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+
+	.limit-slider {
+		width: 6.2rem;
+		accent-color: var(--car-ev);
+		cursor: pointer;
 	}
 
 	.kpi-box .val {

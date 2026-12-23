@@ -17,6 +17,7 @@ export const CAR_ACTIONS = [
 	'seat',
 	'ventilate',
 	'trunk',
+	'frunk',
 	'find',
 	'charging'
 ] as const;
@@ -55,6 +56,18 @@ export const climateTempCall = (entity_id: string, temperature: number): Service
 	domain: 'climate',
 	service: 'set_temperature',
 	data: { entity_id, temperature }
+});
+
+export const climatePresetCall = (entity_id: string, preset_mode: string): ServiceCall => ({
+	domain: 'climate',
+	service: 'set_preset_mode',
+	data: { entity_id, preset_mode }
+});
+
+export const numberCall = (entity_id: string, value: number): ServiceCall => ({
+	domain: 'number',
+	service: 'set_value',
+	data: { entity_id, value }
 });
 
 export const coverCall = (entity_id: string, open: boolean): ServiceCall => ({
@@ -134,6 +147,9 @@ export function carActions(car: CarModel): Partial<Record<CarAction, CarActionCa
 	if (ventilate) actions.ventilate = ventilate;
 	if (car.ids.unlock_trunk)
 		actions.trunk = { call: press(car.ids.unlock_trunk), active: false, confirm: true };
+	const frunkId = car.ids.unlock_frunk ?? car.ids.open_frunk ?? car.ids.frunk;
+	if (frunkId)
+		actions.frunk = { call: press(frunkId), active: false, confirm: true };
 	if (car.ids.find_car)
 		actions.find = { call: press(car.ids.find_car), active: false, confirm: false };
 	const charging = switchAction(car, 'charging');

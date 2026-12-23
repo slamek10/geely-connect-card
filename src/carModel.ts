@@ -47,6 +47,13 @@ export const CAR_KEYS = {
 	scheduled_charging: 'switch',
 	scheduled_charging_start: 'time',
 	scheduled_charging_end: 'time',
+	charge_limit: 'number',
+	charging_limit: 'number',
+	target_soc: 'number',
+	charge_limit_soc: 'sensor',
+	discharge_limit: 'number',
+	v2l_discharge_limit: 'number',
+	discharge_limit_soc: 'sensor',
 	// climate
 	climate: 'climate',
 	interior_temperature: 'sensor',
@@ -130,7 +137,10 @@ export const CAR_KEYS = {
 	connected: 'binary_sensor',
 	refresh_data: 'button',
 	find_car: 'button',
-	unlock_trunk: 'button'
+	unlock_trunk: 'button',
+	unlock_frunk: 'button',
+	open_frunk: 'button',
+	frunk: 'button'
 } as const;
 
 export type CarKey = keyof typeof CAR_KEYS;
@@ -326,6 +336,15 @@ export interface CarSelect {
 	options: string[];
 }
 
+export interface CarNumber {
+	entity_id?: string;
+	value: number;
+	min: number;
+	max: number;
+	step: number;
+	editable: boolean;
+}
+
 export interface CarModel {
 	deviceId: string;
 	name: string;
@@ -364,9 +383,14 @@ export interface CarModel {
 	/** HH:MM */
 	scheduleStart?: string;
 	scheduleEnd?: string;
+	chargeLimit?: CarNumber;
+	dischargeLimit?: CarNumber;
+	v2lPowerKw?: number;
 
 	climateOn?: boolean;
 	climateState?: string;
+	climatePreset?: string;
+	climatePresets: string[];
 	targetTemp?: number;
 	minTemp?: number;
 	maxTemp?: number;
@@ -485,6 +509,31 @@ export function carModel(
 		if (state === undefined || !Array.isArray(options) || !options.length) return undefined;
 		return { entity_id: ids[key]!, value: state, options: options.map(String) };
 	};
+	const numberControl = (
+		numberKeys: CarKey[],
+		sensorKeys: CarKey[],
+		defaultMin: number,
+		defaultMax: number,
+		defaultStep = 5
+	): CarNumber | undefined => {
+		for (const key of numberKeys) {
+			const val = num(key);
+			if (val !== undefined && ids[key]) {
+				const attrs = entity(key)?.attributes ?? {};
+				const min = typeof attrs.min === 'number' && Number.isFinite(attrs.min) ? attrs.min : defaultMin;
+				const max = typeof attrs.max === 'number' && Number.isFinite(attrs.max) ? attrs.max : defaultMax;
+				const step = typeof attrs.step === 'number' && Number.isFinite(attrs.step) ? attrs.step : defaultStep;
+				return { entity_id: ids[key], value: val, min, max, step, editable: true };
+			}
+		}
+		for (const key of sensorKeys) {
+			const val = num(key);
+			if (val !== undefined) {
+				return { entity_id: ids[key], value: val, min: defaultMin, max: defaultMax, step: defaultStep, editable: false };
+			}
+		}
+		return undefined;
+	};
 
 	// charging
 	const connection = raw('charger_connection');
@@ -573,6 +622,40 @@ export function carModel(
 			: Number(tripProgressRaw) > 0 ||
 				['on', 'true', 'yes', 'active'].includes(tripProgressRaw.toLowerCase());
 
+	const dischargeCurrent = num('discharge_current');
+	const dischargeVoltage = num('discharge_voltage');
+	const v2lPowerKw =
+		dischargeCurrent !== undefined &&
+		dischargeVoltage !== undefined &&
+		dischargeCurrent > 0 &&
+		dischargeVoltage > 0
+			? (dischargeCurrent * dischargeVoltage) / 1000
+			: undefined;
+
+	const rawPresets = climateEntity?.attributes?.preset_modes;
+	const climatePresets = Array.isArray(rawPresets)
+		? rawPresets.map(String).filter((p) => p.trim().length > 0)
+		: [];
+	const climatePreset =
+		typeof climateEntity?.attributes?.preset_mode === 'string'
+			? climateEntity.attributes.preset_mode
+			: undefined;
+
+	const chargeLimit = numberControl(
+		['charge_limit', 'charging_limit', 'target_soc'],
+		['charge_limit_soc'],
+		50,
+		100,
+		5
+	);
+	const dischargeLimit = numberControl(
+		['discharge_limit', 'v2l_discharge_limit'],
+		['discharge_limit_soc'],
+		10,
+		80,
+		5
+	);
+
 	return {
 		deviceId,
 		name:
@@ -604,8 +687,9 @@ export function carModel(
 		dcChargeCurrent: num('dc_charge_current'),
 		dcChargeVoltage: num('dc_charge_voltage'),
 		packPower: num('pack_power'),
-		dischargeCurrent: num('discharge_current'),
-		dischargeVoltage: num('discharge_voltage'),
+		dischargeCurrent,
+		dischargeVoltage,
+		v2lPowerKw,
 		batteryTempMaintenance: on('battery_temperature_maintenance'),
 		timeToFull: num('time_to_full_charge'),
 		chargeDoneAt: time('charge_complete'),
@@ -613,9 +697,13 @@ export function carModel(
 		scheduledCharging: switches.scheduled_charging,
 		scheduleStart: hhmm('scheduled_charging_start'),
 		scheduleEnd: hhmm('scheduled_charging_end'),
+		chargeLimit,
+		dischargeLimit,
 
 		climateOn: climate === undefined ? undefined : climate !== 'off',
 		climateState: climate,
+		climatePreset,
+		climatePresets,
 		targetTemp: attrNum(climateEntity?.attributes?.temperature),
 		minTemp: attrNum(climateEntity?.attributes?.min_temp),
 		maxTemp: attrNum(climateEntity?.attributes?.max_temp),
