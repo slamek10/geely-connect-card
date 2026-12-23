@@ -128,6 +128,60 @@
 		)
 	);
 	let hiddenPanels = $derived(new Set<PanelId>(config.hidden_panels ?? []));
+
+	type EntityOption = { id: string; label: string };
+
+	function formatEntityOption(entityId: string): EntityOption {
+		const st = hass?.states?.[entityId];
+		const fn = typeof st?.attributes?.friendly_name === 'string' ? st.attributes.friendly_name : '';
+		return {
+			id: entityId,
+			label: fn && fn !== entityId ? `${fn} (${entityId})` : entityId
+		};
+	}
+
+	let weatherEntities = $derived.by<EntityOption[]>(() => {
+		const ids = Object.keys(hass?.states ?? {})
+			.filter((id) => id.startsWith('weather.'))
+			.sort();
+		if (config.weather_entity && !ids.includes(config.weather_entity)) {
+			ids.unshift(config.weather_entity);
+		}
+		return ids.map(formatEntityOption);
+	});
+
+	let addressEntities = $derived.by<EntityOption[]>(() => {
+		const allSensors = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith('sensor.'));
+		const priorityRe = /address|adresa|geocode|location|lokacij|street|ulica|place|grad|city/i;
+		const prioritized = allSensors
+			.filter((id) => {
+				const fn = String(hass?.states?.[id]?.attributes?.friendly_name ?? '');
+				return priorityRe.test(id) || priorityRe.test(fn);
+			})
+			.sort();
+		const rest = allSensors.filter((id) => !prioritized.includes(id)).sort();
+		const ids = [...prioritized, ...rest];
+		if (config.address_entity && !ids.includes(config.address_entity)) {
+			ids.unshift(config.address_entity);
+		}
+		return ids.map(formatEntityOption);
+	});
+
+	let energyEntities = $derived.by<EntityOption[]>(() => {
+		const ids = Object.keys(hass?.states ?? {})
+			.filter((id) => {
+				if (!id.startsWith('sensor.')) return false;
+				const attrs = hass?.states?.[id]?.attributes ?? {};
+				const dc = String(attrs.device_class ?? '').toLowerCase();
+				const unit = String(attrs.unit_of_measurement ?? '').toLowerCase();
+				return dc === 'energy' || unit === 'kwh' || unit === 'wh' || unit === 'mwh';
+			})
+			.sort();
+		if (config.charger_energy_entity && !ids.includes(config.charger_energy_entity)) {
+			ids.unshift(config.charger_energy_entity);
+		}
+		return ids.map(formatEntityOption);
+	});
 </script>
 
 <div class="editor">
@@ -290,35 +344,44 @@
 	<div class="row-2">
 		<label class="field">
 			<span>Weather Entity (rain alert)</span>
-			<input
-				type="text"
-				placeholder="weather.forecast_home"
+			<select
 				value={config.weather_entity ?? ''}
-				oninput={(e) => update({ weather_entity: (e.currentTarget as HTMLInputElement).value })}
-			/>
+				onchange={(e) => update({ weather_entity: (e.currentTarget as HTMLSelectElement).value })}
+			>
+				<option value="">None</option>
+				{#each weatherEntities as ent (ent.id)}
+					<option value={ent.id}>{ent.label}</option>
+				{/each}
+			</select>
 		</label>
 
 		<label class="field">
 			<span>Address Entity (optional)</span>
-			<input
-				type="text"
-				placeholder="sensor.car_address"
+			<select
 				value={config.address_entity ?? ''}
-				oninput={(e) => update({ address_entity: (e.currentTarget as HTMLInputElement).value })}
-			/>
+				onchange={(e) => update({ address_entity: (e.currentTarget as HTMLSelectElement).value })}
+			>
+				<option value="">None</option>
+				{#each addressEntities as ent (ent.id)}
+					<option value={ent.id}>{ent.label}</option>
+				{/each}
+			</select>
 		</label>
 	</div>
 
 	<div class="row-3">
 		<label class="field">
 			<span>Charger Energy Entity (kWh)</span>
-			<input
-				type="text"
-				placeholder="sensor.wallbox_energy"
+			<select
 				value={config.charger_energy_entity ?? ''}
-				oninput={(e) =>
-					update({ charger_energy_entity: (e.currentTarget as HTMLInputElement).value })}
-			/>
+				onchange={(e) =>
+					update({ charger_energy_entity: (e.currentTarget as HTMLSelectElement).value })}
+			>
+				<option value="">None</option>
+				{#each energyEntities as ent (ent.id)}
+					<option value={ent.id}>{ent.label}</option>
+				{/each}
+			</select>
 		</label>
 
 		<label class="field">
