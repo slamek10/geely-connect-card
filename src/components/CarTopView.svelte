@@ -4,20 +4,23 @@
 	 * doors, tailgate, hood, and sunroof highlighted over it.
 	 */
 	import { fade } from 'svelte/transition';
-	import defaultTopImg from '../assets/starray-topdown.webp';
+	import { resolveCarColor, type CarColorId } from '../carColors';
 	import type { OpenPart } from '../carModel';
 
 	let {
 		open = [],
 		alt = '',
-		src
+		src,
+		color
 	}: {
 		open?: OpenPart[];
 		alt?: string;
 		src?: string;
+		color?: CarColorId;
 	} = $props();
 
-	let picture = $derived(src || defaultTopImg);
+	let paint = $derived(resolveCarColor(color));
+	let picture = $derived(src || paint.topImage);
 
 	const LENGTH = 208;
 	const at = (percent: number) => (percent / 100) * LENGTH;

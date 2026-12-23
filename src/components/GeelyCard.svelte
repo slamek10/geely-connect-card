@@ -916,7 +916,12 @@
 								{@render tirePill('rl')}
 							</div>
 							<div class="top">
-								<CarTopView open={parts} alt={body.text} src={config?.top_image} />
+								<CarTopView
+									open={parts}
+									alt={body.text}
+									src={config?.top_image}
+									color={config?.color}
+								/>
 							</div>
 							<div class="tire-col right">
 								{@render tirePill('fr')}
@@ -1962,11 +1967,11 @@
 
 	/* ================= PANEL 1: CLIMATE ================= */
 	.climate-hero {
-		display: grid;
-		grid-template-columns: 1fr auto;
+		display: flex;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 0.45rem 0.6rem;
+		justify-content: space-between;
+		gap: 0.4rem;
+		padding: 0.42rem 0.5rem;
 		border-radius: 0.8rem;
 		background: rgba(0, 0, 0, 0.2);
 		border: 1px solid rgba(255, 255, 255, 0.06);
@@ -1977,18 +1982,18 @@
 	.cabin-metrics {
 		display: flex;
 		align-items: baseline;
-		gap: 0.7rem;
+		gap: 0.48rem;
 		min-width: 0;
 	}
 
 	.metric-big .val {
-		font-size: 1.25rem;
+		font-size: 1.08rem;
 		font-weight: 400;
 		line-height: 1.05;
 	}
 
 	.metric-big .lbl {
-		font-size: 0.65rem;
+		font-size: 0.62rem;
 		color: var(--car-dim);
 		margin-top: 0.12rem;
 		white-space: nowrap;
@@ -1997,11 +2002,12 @@
 	.thermostat {
 		display: flex;
 		align-items: center;
-		gap: 0.28rem;
+		gap: 0.2rem;
 		background: rgba(255, 255, 255, 0.06);
 		border: 1px solid var(--car-border);
 		border-radius: 0.72rem;
-		padding: 0.22rem 0.28rem;
+		padding: 0.2rem 0.24rem;
+		flex-shrink: 0;
 	}
 
 	.thermostat.active {
@@ -2010,13 +2016,13 @@
 	}
 
 	.t-step {
-		width: 1.45rem;
-		height: 1.45rem;
-		border-radius: 0.45rem;
+		width: 1.32rem;
+		height: 1.32rem;
+		border-radius: 0.42rem;
 		display: grid;
 		place-items: center;
 		background: rgba(255, 255, 255, 0.08);
-		font-size: 0.92rem;
+		font-size: 0.88rem;
 		font-weight: 600;
 		transition: background 120ms ease;
 	}
@@ -2026,9 +2032,9 @@
 	}
 
 	.t-target {
-		min-width: 2.85rem;
+		min-width: 2.5rem;
 		text-align: center;
-		padding: 0 0.1rem;
+		padding: 0 0.08rem;
 	}
 
 	.t-target .deg {

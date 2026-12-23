@@ -479,6 +479,7 @@ describe('carColors & i18n', () => {
 		expect(resolveCarColor('BLUE').id).toBe('blue');
 		for (const c of CAR_COLORS) {
 			expect(c.sideImage).toBeTruthy();
+			expect(c.topImage).toBeTruthy();
 		}
 	});
 
