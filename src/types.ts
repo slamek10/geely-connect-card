@@ -34,6 +34,14 @@ export interface HomeAssistant {
 	states: HassEntities;
 	entities?: Record<string, HassEntityRegistryEntry>;
 	devices?: Record<string, HassDeviceRegistryEntry>;
+	config?: {
+		unit_system?: {
+			length?: string;
+			temperature?: string;
+			pressure?: string;
+			volume?: string;
+		};
+	};
 	language?: string;
 	locale?: {
 		language: string;
@@ -64,6 +72,18 @@ export interface GeelyCardConfig {
 	image?: string;
 	/** Custom top-down car image URL (overrides bundled Starray EM-i top view) */
 	top_image?: string;
+	/** Card display mode: 'full' (default) or 'compact' (mini dashboard card with popup) */
+	mode?: 'full' | 'compact';
+	/** Optional HA navigation path when tapping the car in compact mode (e.g. '/lovelace/car') */
+	tap_path?: string;
+	/** Unit system: 'auto' (follow HA, default) | 'metric' | 'imperial' */
+	unit_system?: 'auto' | 'metric' | 'imperial';
+	/** Optional distance/speed unit override */
+	distance_unit?: 'auto' | 'km' | 'mi';
+	/** Optional temperature unit override */
+	temperature_unit?: 'auto' | 'C' | 'F';
+	/** Optional tire pressure unit override */
+	pressure_unit?: 'auto' | 'bar' | 'psi' | 'kPa';
 	/** Language ('en' default | 'hr' | 'auto' to follow Home Assistant language) */
 	language?: 'en' | 'hr' | 'auto';
 	/** Show the header bar (default: true) */

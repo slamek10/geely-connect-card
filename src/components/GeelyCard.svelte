@@ -34,6 +34,16 @@
 	} from '../carActions';
 	import { createTranslator, resolveLang } from '../i18n';
 	import { detectCarModel, resolveCarModel } from '../carColors';
+	import {
+		convertAltitude,
+		convertDistance,
+		convertPressure,
+		convertSpeed,
+		convertTemperature,
+		convertVolume,
+		pressureDigits,
+		resolveUnits
+	} from '../units';
 	import HaIcon from './HaIcon.svelte';
 	import CarImage from './CarImage.svelte';
 	import CarTopView from './CarTopView.svelte';
@@ -101,6 +111,50 @@
 	let actions = $derived(car ? carActions(car) : {});
 	let locked = $derived(car?.driving ?? false);
 	let hasEntities = $derived(car ? Object.keys(car.ids).length > 0 : false);
+
+	let units = $derived(resolveUnits(config ?? {}, hass));
+
+	const entityUnit = (key: CarKey): string | undefined => {
+		const id = car?.ids[key];
+		const u = id ? hass?.states?.[id]?.attributes?.unit_of_measurement : undefined;
+		return typeof u === 'string' ? u : undefined;
+	};
+
+	const fmtDist = (value: number | undefined, key: CarKey, digits = 0) =>
+		fmt(convertDistance(value, units.distance, entityUnit(key)), digits);
+	const fmtSpeed = (value: number | undefined, key: CarKey) =>
+		fmt(convertSpeed(value, units.speed, entityUnit(key)), 0);
+	const fmtTemp = (value: number | undefined, key: CarKey, digits = 0) =>
+		fmt(convertTemperature(value, units.temperature, entityUnit(key)), digits);
+	const fmtPress = (value: number | undefined, key: CarKey) =>
+		fmt(convertPressure(value, units.pressure, entityUnit(key)), pressureDigits(units.pressure));
+	const fmtAlt = (value: number | undefined) =>
+		fmt(convertAltitude(value, units.altitude, entityUnit('altitude')), 0);
+	const fmtVol = (value: number | undefined) =>
+		fmt(convertVolume(value, units.volume, entityUnit('fuel_level')), 1);
+
+	let isCompact = $derived(config?.mode === 'compact');
+	let popupOpen = $state(false);
+
+	function openFullView() {
+		if (config?.tap_path) {
+			window.history.pushState(null, '', config.tap_path);
+			window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+			return;
+		}
+		popupOpen = true;
+	}
+
+	function handleKeydown(e: KeyboardEvent) {
+		if (popupOpen && e.key === 'Escape') {
+			popupOpen = false;
+		}
+	}
+
+	const COMPACT_ACTION_ORDER: CarAction[] = ['lock', 'climate', 'defrost', 'charging', 'seat', 'trunk', 'ventilate', 'find'];
+	let compactActions = $derived(
+		COMPACT_ACTION_ORDER.filter((key) => Boolean(actions[key])).slice(0, 4)
+	);
 
 	let now = $state(Date.now());
 	onMount(() => {
@@ -348,7 +402,9 @@
 	let avgSpeedEffText = $derived(
 		car
 			? [
-					car.averageSpeed !== undefined ? `${fmt(car.averageSpeed)} km/h` : '',
+					car.averageSpeed !== undefined
+						? `${fmtSpeed(car.averageSpeed, 'average_speed')} ${units.speed}`
+						: '',
 					car.tripInProgress
 						? t('car_trip_in_progress')
 						: car.efficiency !== undefined && car.efficiency > 0
@@ -459,11 +515,12 @@
 	{#if tp}
 		<div class="tire-pill" class:warn={tp.level === 'low'} class:bad={tp.level === 'flat'}>
 			<div class="p">
-				{fmt(tp.pressure, 2)} <span class="u">bar</span>
+				{fmtPress(tp.pressure, `tire_pressure_${position}` as CarKey)}
+				<span class="u">{units.pressure}</span>
 			</div>
 			<div class="meta">
 				{t(TIRE_NAMES[position])}{tp.temperature !== undefined
-					? ` · ${fmt(tp.temperature)} °C`
+					? ` · ${fmtTemp(tp.temperature, `tire_temperature_${position}` as CarKey)} ${units.temperature}`
 					: ''}
 			</div>
 		</div>
@@ -472,16 +529,10 @@
 	{/if}
 {/snippet}
 
-<div class="geely-card-shell">
-	{#if !car || !hasEntities}
-		<div class="empty-state">
-			<div class="car-emblem">
-				<HaIcon icon="mdi:car-electric-outline" size="1.5rem" />
-			</div>
-			<div class="empty-title">{t('car_not_found')}</div>
-			<div class="empty-hint">{t('car_not_found_hint')}</div>
-		</div>
-	{:else}
+<svelte:window onkeydown={handleKeydown} />
+
+{#snippet fullDashboard(inModal = false)}
+	{#if car}
 		{#if errorToast}
 			<div class="error-toast" role="alert">
 				<HaIcon icon="mdi:alert-circle" size="1rem" />
@@ -489,7 +540,7 @@
 			</div>
 		{/if}
 
-		{#if showHeader}
+		{#if showHeader || inModal}
 			<div class="head">
 				<div class="car-emblem">
 					<HaIcon icon="mdi:car-electric-outline" size="1.35rem" />
@@ -503,7 +554,9 @@
 								car.reportedAt !== undefined
 									? `${t('car_reported')} ${ago(car.reportedAt)}`
 									: '',
-								car.totalKm !== undefined ? `${t('car_total')} ${fmt(car.totalKm)} km` : ''
+								car.totalKm !== undefined
+									? `${t('car_total')} ${fmtDist(car.totalKm, 'total_mileage')} ${units.distance}`
+									: ''
 							]
 								.filter(Boolean)
 								.join(' · ')}
@@ -519,6 +572,16 @@
 						title={t('car_refresh')}
 					>
 						<HaIcon icon="mdi:refresh" size="1.1rem" />
+					</button>
+				{/if}
+				{#if inModal}
+					<button
+						class="iconbtn"
+						onclick={() => (popupOpen = false)}
+						aria-label={t('car_close')}
+						title={t('car_close')}
+					>
+						<HaIcon icon="mdi:close" size="1.15rem" />
 					</button>
 				{/if}
 			</div>
@@ -563,7 +626,7 @@
 				{#if car.outside !== undefined}
 					<span class="chip">
 						<HaIcon icon="mdi:thermometer" size="0.85rem" />{t('car_outside')}
-						{fmt(car.outside)} °C
+						{fmtTemp(car.outside, 'exterior_temperature')} {units.temperature}
 					</span>
 				{/if}
 				{#if car.lowTire !== 'ok'}
@@ -591,7 +654,9 @@
 						<div class="hero-badge-tl">
 							<HaIcon icon="mdi:steering" size="0.85rem" style="color: var(--car-warn)" />
 							<span>
-								{t('car_driving')}{car.speed !== undefined ? ` · ${fmt(car.speed)} km/h` : ''}
+								{t('car_driving')}{car.speed !== undefined
+									? ` · ${fmtSpeed(car.speed, 'speed')} ${units.speed}`
+									: ''}
 							</span>
 						</div>
 					{:else if car.locked !== undefined || zoneName}
@@ -645,8 +710,8 @@
 							<div>
 								<div class="range-label">{t('car_total_range')}</div>
 								<div class="range-value">
-									<span class="num">{fmt(car.totalRange)}</span>
-									<span class="unit">km</span>
+									<span class="num">{fmtDist(car.totalRange, 'combined_range')}</span>
+									<span class="unit">{units.distance}</span>
 								</div>
 							</div>
 							{#if car.electricRange !== undefined || car.fuelRange !== undefined || car.fullChargeRange !== undefined}
@@ -659,7 +724,7 @@
 													size="0.8rem"
 													style="color: var(--car-ev)"
 												/>
-												<strong>{fmt(car.electricRange)} km</strong>
+												<strong>{fmtDist(car.electricRange, 'electric_range')} {units.distance}</strong>
 											{/if}
 											{#if car.electricRange !== undefined && car.fuelRange !== undefined}
 												<span> · </span>
@@ -670,13 +735,16 @@
 													size="0.8rem"
 													style="color: var(--car-fuel)"
 												/>
-												<strong>{fmt(car.fuelRange)} km</strong>
+												<strong>{fmtDist(car.fuelRange, 'fuel_range')} {units.distance}</strong>
 											{/if}
 										</div>
 									{/if}
 									{#if car.fullChargeRange !== undefined}
 										<div>
-											{t('car_full_range')} <strong>{fmt(car.fullChargeRange)} km</strong>
+											{t('car_full_range')}
+											<strong>
+												{fmtDist(car.fullChargeRange, 'range_at_full_charge')} {units.distance}
+											</strong>
 										</div>
 									{/if}
 								</div>
@@ -693,7 +761,9 @@
 								<div class="gauge-top">
 									<span>{t('car_battery')} <b>{fmt(car.battery)} %</b></span>
 									{#if car.electricRange !== undefined}
-										<span>{fmt(car.electricRange)} km {t('car_electric')}</span>
+										<span>
+											{fmtDist(car.electricRange, 'electric_range')} {units.distance} {t('car_electric')}
+										</span>
 									{/if}
 								</div>
 								<div class="bar">
@@ -713,9 +783,11 @@
 									<span>
 										{t('car_fuel')}
 										{#if car.fuelPercent !== undefined}<b>{fmt(car.fuelPercent)} %</b>{/if}
-										{#if car.fuelLiters !== undefined}· {fmt(car.fuelLiters, 1)} L{/if}
+										{#if car.fuelLiters !== undefined}· {fmtVol(car.fuelLiters)} {units.volume}{/if}
 									</span>
-									{#if car.fuelRange !== undefined}<span>{fmt(car.fuelRange)} km</span>{/if}
+									{#if car.fuelRange !== undefined}
+										<span>{fmtDist(car.fuelRange, 'fuel_range')} {units.distance}</span>
+									{/if}
 								</div>
 								{#if car.fuelPercent !== undefined}
 									<div class="bar">
@@ -752,7 +824,7 @@
 														: '')
 												: '',
 											car.fullChargeRange !== undefined
-												? `${t('car_full_range')} ${fmt(car.fullChargeRange)} km`
+												? `${t('car_full_range')} ${fmtDist(car.fullChargeRange, 'range_at_full_charge')} ${units.distance}`
 												: ''
 										]
 											.filter(Boolean)
@@ -779,7 +851,9 @@
 						<HaIcon icon="mdi:steering" size="1.5rem" style="color: var(--car-warn)" />
 						<div>
 							<b>
-								{t('car_driving')}{car.speed !== undefined ? ` · ${fmt(car.speed)} km/h` : ''}
+								{t('car_driving')}{car.speed !== undefined
+									? ` · ${fmtSpeed(car.speed, 'speed')} ${units.speed}`
+									: ''}
 							</b>
 							<div class="sub">{t('car_driving_hint')}</div>
 						</div>
@@ -831,7 +905,7 @@
 								<div class="cabin-metrics">
 									{#if car.inside !== undefined}
 										<div class="metric-big">
-											<div class="val">{fmt(car.inside, 1)}°</div>
+											<div class="val">{fmtTemp(car.inside, 'interior_temperature', 1)}°</div>
 											<div class="lbl">
 												{t('car_inside')}{car.cabinHumidity !== undefined
 													? ` · ${fmt(car.cabinHumidity)} %`
@@ -841,7 +915,7 @@
 									{/if}
 									{#if car.outside !== undefined}
 										<div class="metric-big">
-											<div class="val dim">{fmt(car.outside, 1)}°</div>
+											<div class="val dim">{fmtTemp(car.outside, 'exterior_temperature', 1)}°</div>
 											<div class="lbl">{t('car_outside')}</div>
 										</div>
 									{/if}
@@ -1065,11 +1139,11 @@
 							<div class="split-legend">
 								<span>
 									<HaIcon icon="mdi:lightning-bolt" size="0.8rem" style="color: var(--car-ev)" />
-									{fmt(split.battery, 1)} km ({fmt(split.share)} %)
+									{fmtDist(split.battery, 'mileage_on_battery', 1)} {units.distance} ({fmt(split.share)} %)
 								</span>
 								<span>
 									<HaIcon icon="mdi:gas-station" size="0.8rem" style="color: var(--car-fuel)" />
-									{fmt(split.fuel, 1)} km
+									{fmtDist(split.fuel, 'mileage_on_fuel', 1)} {units.distance}
 								</span>
 							</div>
 						{/if}
@@ -1088,10 +1162,12 @@
 						{@render row(
 							t('car_trips'),
 							car.tripA !== undefined || car.tripB !== undefined
-								? `${[car.tripA, car.tripB]
-										.filter((v) => v !== undefined)
-										.map((v) => fmt(v, 1))
-										.join(' · ')} km`
+								? `${[
+										car.tripA !== undefined ? fmtDist(car.tripA, 'trip_meter', 1) : '',
+										car.tripB !== undefined ? fmtDist(car.tripB, 'trip_meter_2', 1) : ''
+									]
+										.filter(Boolean)
+										.join(' · ')} ${units.distance}`
 								: undefined
 						)}
 						{@render row(
@@ -1127,7 +1203,7 @@
 						)}
 						{@render row(
 							t('car_altitude'),
-							car.altitude !== undefined ? `${fmt(car.altitude)} m` : undefined
+							car.altitude !== undefined ? `${fmtAlt(car.altitude)} ${units.altitude}` : undefined
 						)}
 					</div>
 				</section>
@@ -1184,7 +1260,9 @@
 								car.daysToService !== undefined
 									? `${t('car_in')} ${fmt(car.daysToService)} ${t('car_days')}`
 									: '',
-								car.distanceToService !== undefined ? `${fmt(car.distanceToService)} km` : ''
+								car.distanceToService !== undefined
+									? `${fmtDist(car.distanceToService, 'distance_to_service')} ${units.distance}`
+									: ''
 							]
 								.filter(Boolean)
 								.join(' · ')
@@ -1198,7 +1276,9 @@
 										? t('car_engine_on')
 										: t('car_engine_off'),
 								car.engineSpeed !== undefined ? `${fmt(car.engineSpeed)} rpm` : '',
-								car.coolant !== undefined ? `${fmt(car.coolant)} °C` : ''
+								car.coolant !== undefined
+									? `${fmtTemp(car.coolant, 'engine_coolant_temperature')} ${units.temperature}`
+									: ''
 							]
 								.filter(Boolean)
 								.join(' · ')
@@ -1235,7 +1315,172 @@
 			</div>
 		{/if}
 	{/if}
+{/snippet}
+
+<div class="geely-card-shell" class:compact-card={isCompact}>
+	{#if !car || !hasEntities}
+		<div class="empty-state">
+			<div class="car-emblem">
+				<HaIcon icon="mdi:car-electric-outline" size="1.5rem" />
+			</div>
+			<div class="empty-title">{t('car_not_found')}</div>
+			<div class="empty-hint">{t('car_not_found_hint')}</div>
+		</div>
+	{:else if isCompact}
+		{#if errorToast}
+			<div class="error-toast" role="alert">
+				<HaIcon icon="mdi:alert-circle" size="1rem" />
+				<span>{errorToast}</span>
+			</div>
+		{/if}
+
+		<div class="compact-head">
+			<button class="compact-title-btn" onclick={openFullView} title={t('car_expand')}>
+				<div class="car-emblem sm">
+					<HaIcon icon="mdi:car-electric-outline" size="1.1rem" />
+				</div>
+				<div class="names">
+					<h1>{car.name}</h1>
+					<div class="sub">
+						<span class="live-dot" class:offline={car.connected === false}></span>
+						<span>
+							{[
+								car.locked !== undefined
+									? car.allLocked
+										? t('car_locked')
+										: t('car_unlocked')
+									: '',
+								car.charging && car.chargePower !== undefined
+									? `${fmt(car.chargePower, 1)} kW`
+									: zoneName ?? ''
+							]
+								.filter(Boolean)
+								.join(' · ')}
+						</span>
+					</div>
+				</div>
+			</button>
+			<div class="compact-head-right">
+				{#if !car.allClosed}
+					<span class="mini-alert bad" title={openText}>
+						<HaIcon icon="mdi:car-door" size="0.85rem" />
+					</span>
+				{/if}
+				{#if car.lowTire !== 'ok'}
+					<span
+						class="mini-alert"
+						class:warn={car.lowTire === 'low'}
+						class:bad={car.lowTire === 'flat'}
+						title={t('car_low_tire')}
+					>
+						<HaIcon icon="mdi:car-tire-alert" size="0.85rem" />
+					</span>
+				{/if}
+				<button
+					class="iconbtn sm"
+					onclick={openFullView}
+					aria-label={t('car_expand')}
+					title={t('car_expand')}
+				>
+					<HaIcon icon="mdi:arrow-expand" size="1rem" />
+				</button>
+			</div>
+		</div>
+
+		<button class="compact-body" onclick={openFullView} style:--hero-glow={heroGlow}>
+			<div class="compact-car">
+				<CarImage
+					src={config?.image}
+					model={carModelId}
+					color={config?.color}
+					charging={false}
+					alt={car.name}
+				/>
+			</div>
+			<div class="compact-stats">
+				{#if car.totalRange !== undefined}
+					<div class="compact-range">
+						<span class="num">{fmtDist(car.totalRange, 'combined_range')}</span>
+						<span class="unit">{units.distance}</span>
+					</div>
+				{/if}
+				{#if car.battery !== undefined}
+					<div class="compact-bar-row">
+						<div class="compact-bar-lbl">
+							<HaIcon icon="mdi:lightning-bolt" size="0.78rem" style="color: var(--car-ev)" />
+							<b>{fmt(car.battery)} %</b>
+							{#if car.electricRange !== undefined}
+								<span class="dim">{fmtDist(car.electricRange, 'electric_range')} {units.distance}</span>
+							{/if}
+						</div>
+						<div class="bar"><i class="ev" style:width="{Math.min(100, car.battery)}%"></i></div>
+					</div>
+				{/if}
+				{#if car.fuelPercent !== undefined}
+					<div class="compact-bar-row">
+						<div class="compact-bar-lbl">
+							<HaIcon icon="mdi:gas-station" size="0.78rem" style="color: var(--car-fuel)" />
+							<b>{fmt(car.fuelPercent)} %</b>
+							{#if car.fuelRange !== undefined}
+								<span class="dim">{fmtDist(car.fuelRange, 'fuel_range')} {units.distance}</span>
+							{/if}
+						</div>
+						<div class="bar"><i class="fuel" style:width="{Math.min(100, car.fuelPercent)}%"></i></div>
+					</div>
+				{/if}
+			</div>
+		</button>
+
+		{#if locked}
+			<div class="driving-banner compact-driving">
+				<HaIcon icon="mdi:steering" size="1.1rem" style="color: var(--car-warn)" />
+				<span>
+					<b>{t('car_driving')}</b>{car.speed !== undefined
+						? ` · ${fmtSpeed(car.speed, 'speed')} ${units.speed}`
+						: ''}
+				</span>
+			</div>
+		{:else if compactActions.length > 0}
+			<div class="actions-dock compact-dock">
+				{#each compactActions as key (key)}
+					{@const action = actions[key]}
+					{#if action}
+						{@const look = actionLook(key)}
+						<button
+							class="quick-btn compact-qbtn"
+							class:on={action.active && !look.heat}
+							class:heat-on={action.active && look.heat}
+							class:confirm={pending === key}
+							class:busy={busy[key]}
+							onclick={() => tapAction(key)}
+						>
+							<HaIcon icon={look.icon} size="1.05rem" />
+							<span>{pending === key ? t('car_sure') : t(look.label)}</span>
+						</button>
+					{/if}
+				{/each}
+			</div>
+		{/if}
+	{:else}
+		{@render fullDashboard(false)}
+	{/if}
 </div>
+
+{#if popupOpen && car && hasEntities}
+	<div
+		class="popup-backdrop"
+		role="dialog"
+		aria-modal="true"
+		aria-label={car.name}
+		onclick={(e) => {
+			if (e.target === e.currentTarget) popupOpen = false;
+		}}
+	>
+		<div class="popup-dialog geely-card-shell">
+			{@render fullDashboard(true)}
+		</div>
+	</div>
+{/if}
 
 <style>
 	.geely-card-shell {
@@ -2454,6 +2699,185 @@
 		color: var(--car-muted);
 		font-size: 0.69rem;
 		flex-shrink: 0;
+	}
+
+	/* ================= COMPACT MINI MODE & POPUP ================= */
+	.geely-card-shell.compact-card {
+		padding: 0.78rem 0.88rem;
+		gap: 0.55rem;
+	}
+
+	.compact-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+
+	.compact-title-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		flex: 1;
+		min-width: 0;
+		text-align: left;
+		padding: 0;
+	}
+
+	.compact-title-btn h1 {
+		margin: 0;
+		font-size: 0.98rem;
+		font-weight: 650;
+		line-height: 1.15;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.car-emblem.sm {
+		width: 1.95rem;
+		height: 1.95rem;
+		border-radius: 0.65rem;
+	}
+
+	.iconbtn.sm {
+		width: 1.85rem;
+		height: 1.85rem;
+	}
+
+	.compact-head-right {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		flex-shrink: 0;
+	}
+
+	.mini-alert {
+		width: 1.7rem;
+		height: 1.7rem;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		border: 1px solid var(--car-border);
+	}
+
+	.mini-alert.warn {
+		background: var(--car-warn-soft);
+		border-color: rgba(245, 190, 79, 0.45);
+		color: var(--car-warn);
+	}
+
+	.mini-alert.bad {
+		background: var(--car-bad-soft);
+		border-color: rgba(255, 107, 107, 0.45);
+		color: var(--car-bad);
+	}
+
+	.compact-body {
+		display: grid;
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+		align-items: center;
+		gap: 0.65rem;
+		width: 100%;
+		padding: 0.55rem 0.68rem;
+		border-radius: 0.95rem;
+		background:
+			radial-gradient(
+				ellipse 65% 65% at 28% 60%,
+				var(--hero-glow, rgba(76, 201, 255, 0.2)),
+				transparent 75%
+			),
+			var(--car-surface);
+		border: 1px solid var(--car-border);
+		text-align: left;
+		transition: border-color 140ms ease;
+	}
+
+	.compact-body:hover {
+		border-color: var(--car-border-hi);
+	}
+
+	.compact-car {
+		height: 5.5rem;
+		min-width: 0;
+	}
+
+	.compact-stats {
+		display: flex;
+		flex-direction: column;
+		gap: 0.36rem;
+		min-width: 0;
+	}
+
+	.compact-range {
+		display: flex;
+		align-items: baseline;
+		gap: 0.22rem;
+	}
+
+	.compact-range .num {
+		font-size: 1.55rem;
+		font-weight: 300;
+		letter-spacing: -0.03em;
+		line-height: 1;
+	}
+
+	.compact-range .unit {
+		font-size: 0.72rem;
+		color: var(--car-dim);
+	}
+
+	.compact-bar-row {
+		display: flex;
+		flex-direction: column;
+		gap: 0.16rem;
+	}
+
+	.compact-bar-lbl {
+		display: flex;
+		align-items: center;
+		gap: 0.24rem;
+		font-size: 0.7rem;
+	}
+
+	.compact-bar-lbl .dim {
+		margin-left: auto;
+	}
+
+	.compact-dock {
+		margin-top: 0;
+	}
+
+	.compact-qbtn {
+		padding: 0.48rem 0.15rem;
+		font-size: 0.65rem;
+	}
+
+	.compact-driving {
+		margin-top: 0;
+		padding: 0.5rem 0.7rem;
+		font-size: 0.78rem;
+	}
+
+	.popup-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 9999;
+		background: rgba(4, 9, 14, 0.78);
+		backdrop-filter: blur(8px);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+		overflow-y: auto;
+	}
+
+	.popup-dialog {
+		width: min(1240px, 100%);
+		max-height: calc(100dvh - 2rem);
+		overflow-y: auto;
+		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
 	}
 
 	/* ================= MEDIUM CONTAINER (2-col bento) ================= */

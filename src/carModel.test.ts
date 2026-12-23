@@ -24,6 +24,16 @@ import {
 } from './carActions';
 import { CAR_COLORS, CAR_MODELS, detectCarModel, resolveCarColor } from './carColors';
 import { createTranslator, resolveLang } from './i18n';
+import {
+	convertAltitude,
+	convertDistance,
+	convertPressure,
+	convertSpeed,
+	convertTemperature,
+	convertVolume,
+	pressureDigits,
+	resolveUnits
+} from './units';
 
 const model = (changes = {}, registry = carRegistry()) =>
 	carModel(carStates(changes), registry, CAR_DEVICE, 'Geely Starray EM-i');
@@ -516,5 +526,54 @@ describe('carColors & i18n', () => {
 		expect(resolveLang('hr-HR')).toBe('hr');
 		expect(createTranslator('en')('car_total_range')).toBe('Total range');
 		expect(createTranslator('hr')('car_total_range')).toBe('Ukupni doseg');
+	});
+});
+
+describe('units', () => {
+	it('auto-detects metric and imperial from HA unit_system and respects overrides', () => {
+		expect(resolveUnits({}, undefined)).toEqual({
+			distance: 'km',
+			speed: 'km/h',
+			temperature: '°C',
+			pressure: 'bar',
+			altitude: 'm',
+			volume: 'L'
+		});
+		const imperialHass = {
+			states: {},
+			config: { unit_system: { length: 'mi', temperature: '°F' } },
+			callService: async () => {}
+		};
+		expect(resolveUnits({ unit_system: 'auto' }, imperialHass)).toEqual({
+			distance: 'mi',
+			speed: 'mph',
+			temperature: '°F',
+			pressure: 'psi',
+			altitude: 'ft',
+			volume: 'gal'
+		});
+		expect(resolveUnits({ unit_system: 'metric', pressure_unit: 'kPa' }, imperialHass)).toEqual({
+			distance: 'km',
+			speed: 'km/h',
+			temperature: '°C',
+			pressure: 'kPa',
+			altitude: 'm',
+			volume: 'L'
+		});
+	});
+
+	it('converts distance, speed, temperature, pressure, altitude, and volume accurately', () => {
+		expect(Math.round(convertDistance(100, 'mi', 'km')!)).toBe(62);
+		expect(Math.round(convertDistance(62.1371, 'km', 'mi')!)).toBe(100);
+		expect(Math.round(convertSpeed(100, 'mph', 'km/h')!)).toBe(62);
+		expect(Math.round(convertTemperature(20, '°F', '°C')!)).toBe(68);
+		expect(Math.round(convertTemperature(68, '°C', '°F')!)).toBe(20);
+		expect(Number(convertPressure(2.6, 'psi', 'bar')!.toFixed(1))).toBe(37.7);
+		expect(Math.round(convertPressure(2.61, 'kPa', 'bar')!)).toBe(261);
+		expect(Math.round(convertAltitude(100, 'ft', 'm')!)).toBe(328);
+		expect(Number(convertVolume(50, 'gal', 'L')!.toFixed(1))).toBe(13.2);
+		expect(pressureDigits('bar')).toBe(2);
+		expect(pressureDigits('psi')).toBe(1);
+		expect(pressureDigits('kPa')).toBe(0);
 	});
 });

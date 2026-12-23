@@ -48,6 +48,10 @@
 			'entity_prefix',
 			'name',
 			'model',
+			'mode',
+			'tap_path',
+			'unit_system',
+			'pressure_unit',
 			'image',
 			'top_image',
 			'language',
@@ -123,6 +127,72 @@
 			oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
 		/>
 	</label>
+
+	<label class="field">
+		<span>Display Mode</span>
+		<select
+			value={config.mode ?? 'full'}
+			onchange={(e) =>
+				update({
+					mode: (e.currentTarget as HTMLSelectElement).value as 'full' | 'compact'
+				})}
+		>
+			<option value="full">Full Dashboard (default)</option>
+			<option value="compact">Compact Mini Card (opens full popup on tap)</option>
+		</select>
+	</label>
+
+	{#if config.mode === 'compact'}
+		<label class="field">
+			<span>Tap Navigation Path (optional — leave empty for built-in popup)</span>
+			<input
+				type="text"
+				placeholder="/lovelace/car"
+				value={config.tap_path ?? ''}
+				oninput={(e) => update({ tap_path: (e.currentTarget as HTMLInputElement).value })}
+			/>
+		</label>
+	{/if}
+
+	<div class="row-2">
+		<label class="field">
+			<span>Unit System</span>
+			<select
+				value={config.unit_system ?? 'auto'}
+				onchange={(e) =>
+					update({
+						unit_system: (e.currentTarget as HTMLSelectElement).value as
+							| 'auto'
+							| 'metric'
+							| 'imperial'
+					})}
+			>
+				<option value="auto">Auto (Home Assistant)</option>
+				<option value="metric">Metric (km, °C, bar)</option>
+				<option value="imperial">Imperial (mi, °F, psi)</option>
+			</select>
+		</label>
+
+		<label class="field">
+			<span>Tire Pressure Unit</span>
+			<select
+				value={config.pressure_unit ?? 'auto'}
+				onchange={(e) =>
+					update({
+						pressure_unit: (e.currentTarget as HTMLSelectElement).value as
+							| 'auto'
+							| 'bar'
+							| 'psi'
+							| 'kPa'
+					})}
+			>
+				<option value="auto">Auto</option>
+				<option value="bar">bar</option>
+				<option value="psi">psi</option>
+				<option value="kPa">kPa</option>
+			</select>
+		</label>
+	</div>
 
 	<label class="field">
 		<span>Language</span>
@@ -276,6 +346,12 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.row-2 {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.55rem;
 	}
 
 	.toggles {

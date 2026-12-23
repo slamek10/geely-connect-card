@@ -127,7 +127,9 @@ const EN: Record<string, string> = {
 	car_auto: 'Auto',
 	car_not_found: 'No Geely Connect vehicle found',
 	car_not_found_hint:
-		'Make sure the geely_connect integration is configured, or set device_id / entity_prefix in card config.'
+		'Make sure the geely_connect integration is configured, or set device_id / entity_prefix in card config.',
+	car_expand: 'Open full view',
+	car_close: 'Close'
 };
 
 const HR: Record<string, string> = {
@@ -257,7 +259,9 @@ const HR: Record<string, string> = {
 	car_auto: 'Auto',
 	car_not_found: 'Geely Connect vozilo nije pronađeno',
 	car_not_found_hint:
-		'Provjeri da je geely_connect integracija postavljena ili unesi device_id / entity_prefix u postavkama kartice.'
+		'Provjeri da je geely_connect integracija postavljena ili unesi device_id / entity_prefix u postavkama kartice.',
+	car_expand: 'Otvori puni prikaz',
+	car_close: 'Zatvori'
 };
 
 const DICTIONARIES: Record<LangCode, Record<string, string>> = { en: EN, hr: HR };

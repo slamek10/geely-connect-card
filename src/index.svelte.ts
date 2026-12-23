@@ -63,10 +63,17 @@ class GeelyConnectCardElement extends HTMLElement {
 	}
 
 	getCardSize(): number {
-		return 8;
+		return this._props.config.mode === 'compact' ? 4 : 8;
 	}
 
 	getGridOptions() {
+		if (this._props.config.mode === 'compact') {
+			return {
+				columns: 6,
+				min_columns: 4,
+				rows: 'auto'
+			};
+		}
 		return {
 			columns: 12,
 			min_columns: 6,
