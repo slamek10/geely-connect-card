@@ -37,7 +37,7 @@ The card brings your entire vehicle into a single responsive dashboard (or popup
 - **Driving & Consumption** — electric vs. fuel mileage split bar, average & last trip consumption, Trip A/B, and average speed.
 - **Location** — dark map preview centered on the vehicle's GPS coordinates (tap to open Home Assistant's native interactive map dialog), current zone, and altitude.
 - **Diagnostics & Service** — engine oil health and 12 V battery health bars, service countdown (days & km), engine status/RPM/coolant temperature, engine hours to service, and driver seatbelt status.
-- **6 Official Geely Exterior Colors** — choose from *Alpine White*, *Cloudveil Silver*, *Volcanic Grey*, *Polar Black*, *Glacier Blue*, and *Jungle Green* (applied to both side and top-down views), or supply your own image URLs.
+- **6 Official Geely Exterior Colors** — choose from official Geely Starray EM-i studio renders in *Alpine White*, *Cloudveil Silver*, *Volcanic Grey*, *Polar Black*, *Glacier Blue*, and *Jungle Green*, or supply your own custom image URLs.
 - **English & Croatian UI** — defaults to **English (`en`)**, with **Croatian (`hr`)** and **`auto`** (follows your Home Assistant UI language).
 
 ---

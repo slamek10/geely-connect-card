@@ -22,7 +22,7 @@ import {
 	timeCall,
 	toggleCall
 } from './carActions';
-import { CAR_COLORS, colorMatrixValues, resolveCarColor } from './carColors';
+import { CAR_COLORS, resolveCarColor } from './carColors';
 import { createTranslator, resolveLang } from './i18n';
 
 const model = (changes = {}, registry = carRegistry()) =>
@@ -465,7 +465,7 @@ describe('openParts', () => {
 });
 
 describe('carColors & i18n', () => {
-	it('provides all 6 Geely Starray EM-i paint finishes with white as default', () => {
+	it('provides all 6 official Geely Starray EM-i paint finishes with white as default', () => {
 		expect(CAR_COLORS.map((c) => c.id)).toEqual([
 			'white',
 			'silver',
@@ -477,10 +477,9 @@ describe('carColors & i18n', () => {
 		expect(resolveCarColor(undefined).id).toBe('white');
 		expect(resolveCarColor('unknown').id).toBe('white');
 		expect(resolveCarColor('BLUE').id).toBe('blue');
-		expect(resolveCarColor('black').filter).toBeDefined();
-		expect(colorMatrixValues([0.5, 0.75, 1])).toBe(
-			'0.5 0 0 0 0  0 0.75 0 0 0  0 0 1 0 0  0 0 0 1 0'
-		);
+		for (const c of CAR_COLORS) {
+			expect(c.sideImage).toBeTruthy();
+		}
 	});
 
 	it('defaults language to English and supports Croatian', () => {

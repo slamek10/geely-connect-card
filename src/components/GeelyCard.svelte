@@ -916,12 +916,7 @@
 								{@render tirePill('rl')}
 							</div>
 							<div class="top">
-								<CarTopView
-									open={parts}
-									alt={body.text}
-									src={config?.top_image}
-									color={config?.color}
-								/>
+								<CarTopView open={parts} alt={body.text} src={config?.top_image} />
 							</div>
 							<div class="tire-col right">
 								{@render tirePill('fr')}

@@ -1,10 +1,10 @@
 <script lang="ts">
 	/**
-	 * The car, side on: custom URL from card config, else the bundled white
-	 * Starray EM-i render; falls back to an SVG SUV silhouette if the image fails.
+	 * The car, side on: custom URL from card config, else the official Geely
+	 * Starray EM-i studio render in the selected exterior color; falls back to
+	 * an SVG SUV silhouette if a custom URL fails to load.
 	 */
-	import defaultSideImg from '../assets/starray-side.webp';
-	import { colorMatrixValues, resolveCarColor, type CarColorId } from '../carColors';
+	import { resolveCarColor, type CarColorId } from '../carColors';
 	import HaIcon from './HaIcon.svelte';
 
 	let {
@@ -14,10 +14,8 @@
 		alt
 	}: { src?: string; color?: CarColorId; charging?: boolean; alt: string } = $props();
 
-	let picture = $derived(src || defaultSideImg);
 	let paint = $derived(resolveCarColor(color));
-	let useFilter = $derived(!src && Boolean(paint.filter));
-	let filterId = $derived(`geely-side-paint-${paint.id}`);
+	let picture = $derived(src || paint.sideImage);
 	let failed = $state(false);
 	$effect(() => {
 		void picture;
@@ -29,43 +27,7 @@
 
 {#if !failed}
 	<div class="photo">
-		{#if useFilter && paint.filter}
-			<svg class="paint-defs" aria-hidden="true">
-				<defs>
-					<filter id={filterId} color-interpolation-filters="sRGB">
-						<feColorMatrix type="matrix" values={colorMatrixValues(paint.filter.rgb)} />
-						<feComponentTransfer>
-							<feFuncR
-								type="gamma"
-								amplitude={paint.filter.amplitude}
-								exponent={paint.filter.exponent}
-								offset={paint.filter.offset ?? 0}
-							/>
-							<feFuncG
-								type="gamma"
-								amplitude={paint.filter.amplitude}
-								exponent={paint.filter.exponent}
-								offset={paint.filter.offset ?? 0}
-							/>
-							<feFuncB
-								type="gamma"
-								amplitude={paint.filter.amplitude}
-								exponent={paint.filter.exponent}
-								offset={paint.filter.offset ?? 0}
-							/>
-						</feComponentTransfer>
-					</filter>
-				</defs>
-			</svg>
-		{/if}
-		<img
-			src={picture}
-			{alt}
-			style:filter={useFilter
-				? `url(#${filterId}) drop-shadow(0 14px 18px rgba(0, 0, 0, 0.35))`
-				: undefined}
-			onerror={() => (failed = true)}
-		/>
+		<img src={picture} {alt} onerror={() => (failed = true)} />
 		{#if charging}
 			<span class="plug" title={alt}><HaIcon icon="mdi:ev-plug-type2" size="0.95rem" /></span>
 		{/if}
@@ -164,31 +126,26 @@
 		object-fit: contain;
 	}
 
-	.paint-defs {
-		position: absolute;
-		width: 0;
-		height: 0;
-		pointer-events: none;
-	}
-
 	.photo {
 		position: relative;
 		height: 100%;
-		margin: 0 -7.5%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 	}
 
 	.photo img {
 		display: block;
 		width: 100%;
 		height: 100%;
-		max-height: 15rem;
+		max-height: 12.5rem;
 		object-fit: contain;
-		filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.35));
+		filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.45));
 	}
 
 	.plug {
 		position: absolute;
-		right: 12%;
+		right: 8%;
 		top: 8%;
 		display: grid;
 		place-items: center;
