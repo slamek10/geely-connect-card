@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { GeelyCardConfig, HomeAssistant } from '../types';
 	import { carDevices, carDeviceName, type CarRegistryEntry } from '../carModel';
+	import { CAR_COLORS, DEFAULT_CAR_COLOR, type CarColorId } from '../carColors';
 
 	let {
 		hass,
@@ -20,10 +21,20 @@
 		}));
 	});
 
+	let selectedColor = $derived<CarColorId>(config.color ?? DEFAULT_CAR_COLOR);
+
 	function update(patch: Partial<GeelyCardConfig>) {
 		const next: GeelyCardConfig = { ...config, ...patch };
-		for (const key of ['device_id', 'entity_prefix', 'name', 'image', 'top_image', 'language'] as const) {
-			if (next[key] === '') delete next[key];
+		for (const key of [
+			'device_id',
+			'entity_prefix',
+			'name',
+			'image',
+			'top_image',
+			'language',
+			'color'
+		] as const) {
+			if ((next[key] as string | undefined) === '') delete next[key];
 		}
 		onConfigChange(next);
 	}
@@ -53,6 +64,40 @@
 		/>
 	</label>
 
+	<div class="field">
+		<span>Vehicle Color</span>
+		<div class="color-grid" role="radiogroup" aria-label="Vehicle Color">
+			{#each CAR_COLORS as opt (opt.id)}
+				<button
+					type="button"
+					class="color-chip"
+					class:selected={selectedColor === opt.id}
+					role="radio"
+					aria-checked={selectedColor === opt.id}
+					onclick={() => update({ color: opt.id })}
+				>
+					<span class="swatch" style:background={opt.swatch}></span>
+					<span class="cname">{opt.label.en}</span>
+				</button>
+			{/each}
+		</div>
+	</div>
+
+	<label class="field">
+		<span>Language</span>
+		<select
+			value={config.language ?? 'en'}
+			onchange={(e) =>
+				update({
+					language: (e.currentTarget as HTMLSelectElement).value as 'en' | 'hr' | 'auto'
+				})}
+		>
+			<option value="en">English (default)</option>
+			<option value="hr">Hrvatski (hr)</option>
+			<option value="auto">Auto (Home Assistant language)</option>
+		</select>
+	</label>
+
 	<label class="field">
 		<span>Entity Prefix Fallback (optional)</span>
 		<input
@@ -61,24 +106,6 @@
 			value={config.entity_prefix ?? ''}
 			oninput={(e) => update({ entity_prefix: (e.currentTarget as HTMLInputElement).value })}
 		/>
-	</label>
-
-	<label class="field">
-		<span>Language</span>
-		<select
-			value={config.language ?? ''}
-			onchange={(e) =>
-				update({
-					language: ((e.currentTarget as HTMLSelectElement).value || undefined) as
-						| 'en'
-						| 'hr'
-						| undefined
-				})}
-		>
-			<option value="">Home Assistant default</option>
-			<option value="en">English (en)</option>
-			<option value="hr">Hrvatski (hr)</option>
-		</select>
 	</label>
 
 	<label class="field">
@@ -142,11 +169,11 @@
 	.field {
 		display: flex;
 		flex-direction: column;
-		gap: 0.3rem;
+		gap: 0.35rem;
 		font-size: 0.85rem;
 	}
 
-	.field span {
+	.field > span {
 		font-weight: 500;
 		opacity: 0.85;
 	}
@@ -159,6 +186,55 @@
 		background: var(--card-background-color, transparent);
 		color: inherit;
 		font: inherit;
+	}
+
+	.color-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.45rem;
+	}
+
+	.color-chip {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.42rem 0.55rem;
+		border-radius: 8px;
+		border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.35));
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-size: 0.8rem;
+		text-align: left;
+		cursor: pointer;
+		transition:
+			border-color 140ms ease,
+			background 140ms ease;
+	}
+
+	.color-chip:hover {
+		border-color: var(--primary-color, #4cc9ff);
+	}
+
+	.color-chip.selected {
+		border-color: var(--primary-color, #4cc9ff);
+		background: rgba(76, 201, 255, 0.12);
+		font-weight: 600;
+	}
+
+	.swatch {
+		width: 1.15rem;
+		height: 1.15rem;
+		border-radius: 50%;
+		border: 1px solid rgba(128, 128, 128, 0.45);
+		flex-shrink: 0;
+		box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35);
+	}
+
+	.cname {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.toggles {

@@ -46,6 +46,8 @@ export interface HomeAssistant {
 	callWS?: <T = unknown>(msg: Record<string, unknown>) => Promise<T>;
 }
 
+import type { CarColorId } from './carColors';
+
 export interface GeelyCardConfig {
 	type: string;
 	/** Optional Geely device_id from Home Assistant (auto-detected if omitted) */
@@ -54,12 +56,14 @@ export interface GeelyCardConfig {
 	entity_prefix?: string;
 	/** Custom display name for the vehicle */
 	name?: string;
+	/** Vehicle exterior color ('white' | 'silver' | 'grey' | 'black' | 'blue' | 'green') */
+	color?: CarColorId;
 	/** Custom side-view car image URL (overrides bundled Starray EM-i render) */
 	image?: string;
 	/** Custom top-down car image URL (overrides bundled Starray EM-i top view) */
 	top_image?: string;
-	/** Language override ('en' | 'hr'); defaults to Home Assistant UI language */
-	language?: 'en' | 'hr';
+	/** Language ('en' default | 'hr' | 'auto' to follow Home Assistant language) */
+	language?: 'en' | 'hr' | 'auto';
 	/** Show the header bar (default: true) */
 	show_header?: boolean;
 	/** Show the status chips bar (default: true) */

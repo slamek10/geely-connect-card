@@ -4,11 +4,20 @@
 	 * Starray EM-i render; falls back to an SVG SUV silhouette if the image fails.
 	 */
 	import defaultSideImg from '../assets/starray-side.webp';
+	import { colorMatrixValues, resolveCarColor, type CarColorId } from '../carColors';
 	import HaIcon from './HaIcon.svelte';
 
-	let { src, charging = false, alt }: { src?: string; charging?: boolean; alt: string } = $props();
+	let {
+		src,
+		color,
+		charging = false,
+		alt
+	}: { src?: string; color?: CarColorId; charging?: boolean; alt: string } = $props();
 
 	let picture = $derived(src || defaultSideImg);
+	let paint = $derived(resolveCarColor(color));
+	let useFilter = $derived(!src && Boolean(paint.filter));
+	let filterId = $derived(`geely-side-paint-${paint.id}`);
 	let failed = $state(false);
 	$effect(() => {
 		void picture;
@@ -20,7 +29,43 @@
 
 {#if !failed}
 	<div class="photo">
-		<img src={picture} {alt} onerror={() => (failed = true)} />
+		{#if useFilter && paint.filter}
+			<svg class="paint-defs" aria-hidden="true">
+				<defs>
+					<filter id={filterId} color-interpolation-filters="sRGB">
+						<feColorMatrix type="matrix" values={colorMatrixValues(paint.filter.rgb)} />
+						<feComponentTransfer>
+							<feFuncR
+								type="gamma"
+								amplitude={paint.filter.amplitude}
+								exponent={paint.filter.exponent}
+								offset={paint.filter.offset ?? 0}
+							/>
+							<feFuncG
+								type="gamma"
+								amplitude={paint.filter.amplitude}
+								exponent={paint.filter.exponent}
+								offset={paint.filter.offset ?? 0}
+							/>
+							<feFuncB
+								type="gamma"
+								amplitude={paint.filter.amplitude}
+								exponent={paint.filter.exponent}
+								offset={paint.filter.offset ?? 0}
+							/>
+						</feComponentTransfer>
+					</filter>
+				</defs>
+			</svg>
+		{/if}
+		<img
+			src={picture}
+			{alt}
+			style:filter={useFilter
+				? `url(#${filterId}) drop-shadow(0 14px 18px rgba(0, 0, 0, 0.35))`
+				: undefined}
+			onerror={() => (failed = true)}
+		/>
 		{#if charging}
 			<span class="plug" title={alt}><HaIcon icon="mdi:ev-plug-type2" size="0.95rem" /></span>
 		{/if}
@@ -29,9 +74,9 @@
 	<svg viewBox="0 0 640 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label={alt}>
 		<defs>
 			<linearGradient id="car-img-body" x1="0" y1="0" x2="0" y2="1">
-				<stop offset="0" stop-color="#ffffff" />
-				<stop offset=".6" stop-color="#eceff2" />
-				<stop offset="1" stop-color="#c4ccd3" />
+				<stop offset="0" stop-color={paint.svgGradient[0]} />
+				<stop offset=".6" stop-color={paint.svgGradient[1]} />
+				<stop offset="1" stop-color={paint.svgGradient[2]} />
 			</linearGradient>
 			<linearGradient id="car-img-glass" x1="0" y1="0" x2="1" y2="1">
 				<stop offset="0" stop-color="#2a3f49" />
@@ -117,6 +162,13 @@
 		width: 100%;
 		height: 100%;
 		object-fit: contain;
+	}
+
+	.paint-defs {
+		position: absolute;
+		width: 0;
+		height: 0;
+		pointer-events: none;
 	}
 
 	.photo {

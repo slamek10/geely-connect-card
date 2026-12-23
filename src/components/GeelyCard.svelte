@@ -49,7 +49,11 @@
 	} = $props();
 
 	let langCode = $derived(
-		resolveLang(config?.language || hass?.locale?.language || hass?.language)
+		resolveLang(
+			config?.language === 'auto'
+				? hass?.locale?.language || hass?.language
+				: (config?.language ?? 'en')
+		)
 	);
 	let t = $derived(createTranslator(langCode));
 
@@ -611,7 +615,7 @@
 					{/if}
 
 					<div class="carwrap">
-						<CarImage src={config?.image} charging={false} alt={car.name} />
+						<CarImage src={config?.image} color={config?.color} charging={false} alt={car.name} />
 					</div>
 				</div>
 
@@ -912,7 +916,12 @@
 								{@render tirePill('rl')}
 							</div>
 							<div class="top">
-								<CarTopView open={parts} alt={body.text} src={config?.top_image} />
+								<CarTopView
+									open={parts}
+									alt={body.text}
+									src={config?.top_image}
+									color={config?.color}
+								/>
 							</div>
 							<div class="tire-col right">
 								{@render tirePill('fr')}

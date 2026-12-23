@@ -22,6 +22,8 @@ import {
 	timeCall,
 	toggleCall
 } from './carActions';
+import { CAR_COLORS, colorMatrixValues, resolveCarColor } from './carColors';
+import { createTranslator, resolveLang } from './i18n';
 
 const model = (changes = {}, registry = carRegistry()) =>
 	carModel(carStates(changes), registry, CAR_DEVICE, 'Geely Starray EM-i');
@@ -459,5 +461,35 @@ describe('openParts', () => {
 			[door('trunk_lock')]: 'on'
 		});
 		expect(openParts(m)).toEqual([]);
+	});
+});
+
+describe('carColors & i18n', () => {
+	it('provides all 6 Geely Starray EM-i paint finishes with white as default', () => {
+		expect(CAR_COLORS.map((c) => c.id)).toEqual([
+			'white',
+			'silver',
+			'grey',
+			'black',
+			'blue',
+			'green'
+		]);
+		expect(resolveCarColor(undefined).id).toBe('white');
+		expect(resolveCarColor('unknown').id).toBe('white');
+		expect(resolveCarColor('BLUE').id).toBe('blue');
+		expect(resolveCarColor('black').filter).toBeDefined();
+		expect(colorMatrixValues([0.5, 0.75, 1])).toBe(
+			'0.5 0 0 0 0  0 0.75 0 0 0  0 0 1 0 0  0 0 0 1 0'
+		);
+	});
+
+	it('defaults language to English and supports Croatian', () => {
+		expect(resolveLang(undefined)).toBe('en');
+		expect(resolveLang('en-US')).toBe('en');
+		expect(resolveLang('de')).toBe('en');
+		expect(resolveLang('hr')).toBe('hr');
+		expect(resolveLang('hr-HR')).toBe('hr');
+		expect(createTranslator('en')('car_total_range')).toBe('Total range');
+		expect(createTranslator('hr')('car_total_range')).toBe('Ukupni doseg');
 	});
 });

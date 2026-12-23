@@ -15,7 +15,8 @@ A Home Assistant Lovelace custom card for Geely vehicles using the **`geely_conn
 - **Driving & Consumption** — electric vs. fuel mileage bar, average & last trip consumption, Trip A/B, and average speed.
 - **Location** — dark map preview centered on the vehicle (tap to open Home Assistant's native map dialog), zone, and altitude.
 - **Diagnostics & Service** — engine oil health & 12 V battery health bars, service countdown, engine status/RPM/coolant, and driver seatbelt.
-- **Bilingual UI** — English (`en`) and Croatian (`hr`), following your Home Assistant language automatically.
+- **Exterior vehicle colors** — choose from all 6 official Geely Starray EM-i paint finishes (`white`, `silver`, `grey`, `black`, `blue`, `green`) applied to both side and top-down views, or supply custom image URLs.
+- **Bilingual UI (English default)** — defaults to English (`en`), with Croatian (`hr`) and automatic Home Assistant language (`auto`) options.
 - **Responsive container layout** — adapts smoothly across full-width panel views, grid sections, popups, tablets, and phones.
 
 ## Installation (HACS)
@@ -41,13 +42,25 @@ type: custom:geely-connect-card
 device_id: f26fa7c0geely # Optional: Home Assistant device_id (if you have multiple Geely cars)
 entity_prefix: garaza_geely_starray_em_i # Optional: fallback prefix if entity registry lookup is unavailable
 name: Geely Starray EM-i # Optional: custom vehicle title
-language: hr # Optional: 'en' | 'hr' (defaults to Home Assistant language)
+color: white # Optional: 'white' (default) | 'silver' | 'grey' | 'black' | 'blue' | 'green'
+language: en # Optional: 'en' (default) | 'hr' | 'auto'
 image: /local/my-geely-side.webp # Optional: custom side-view image
 top_image: /local/my-geely-top.webp # Optional: custom top-down image
 show_header: true # Optional (default: true)
 show_chips: true # Optional (default: true)
 show_footer: true # Optional (default: true)
 ```
+
+### Available Colors
+
+| Config value | Paint name |
+| --- | --- |
+| `white` | Alpine White *(default)* |
+| `silver` | Cloudveil Silver |
+| `grey` | Volcanic Grey |
+| `black` | Polar Black |
+| `blue` | Glacier Blue |
+| `green` | Jungle Green |
 
 > **Tip:** For the best desktop/tablet experience, place this card in a **Panel** view, a full-width **Sections** row, or inside a popup (e.g. `browser_mod`).
 
