@@ -1192,7 +1192,7 @@
 								onclick={() => openMoreInfo('location')}
 								aria-label={t('car_open_map')}
 							>
-								<MiniMap lat={car.lat} lon={car.lon} zoom={14} />
+								<MiniMap lat={car.lat} lon={car.lon} zoom={15} />
 								<span class="map-cta">{t('car_open_map')} ↗</span>
 							</button>
 						{/if}

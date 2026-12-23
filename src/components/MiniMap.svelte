@@ -1,9 +1,10 @@
 <script lang="ts">
 	/**
-	 * Lightweight dark map preview using CARTO Dark Matter raster tiles centered
-	 * on the vehicle's GPS coordinates — zero external mapping SDK required.
+	 * Lightweight dark map preview using OpenStreetMap raster tiles (with
+	 * automatic Esri World Street Map fallback) centered on the vehicle's GPS
+	 * coordinates — zero API keys and zero external mapping SDK required.
 	 */
-	let { lat, lon, zoom = 14 }: { lat: number; lon: number; zoom?: number } = $props();
+	let { lat, lon, zoom = 15 }: { lat: number; lon: number; zoom?: number } = $props();
 
 	const TILE_SIZE = 256;
 
@@ -19,16 +20,22 @@
 		const offsetX = (xFloat - cx) * TILE_SIZE;
 		const offsetY = (yFloat - cy) * TILE_SIZE;
 
-		const tiles: { key: string; url: string; left: number; top: number }[] = [];
+		const tiles: {
+			key: string;
+			url: string;
+			fallbackUrl: string;
+			left: number;
+			top: number;
+		}[] = [];
 		for (let dx = -1; dx <= 1; dx++) {
 			for (let dy = -1; dy <= 1; dy++) {
 				const tx = (((cx + dx) % n) + n) % n;
 				const ty = cy + dy;
 				if (ty < 0 || ty >= n) continue;
-				const sub = ['a', 'b', 'c', 'd'][Math.abs(tx + ty) % 4];
 				tiles.push({
 					key: `${zoom}-${tx}-${ty}`,
-					url: `https://${sub}.basemaps.cartocdn.com/dark_all/${zoom}/${tx}/${ty}@2x.png`,
+					url: `https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`,
+					fallbackUrl: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${tx}`,
 					left: dx * TILE_SIZE - offsetX,
 					top: dy * TILE_SIZE - offsetY
 				});
@@ -36,6 +43,13 @@
 		}
 		return tiles;
 	});
+
+	function handleTileError(e: Event, fallbackUrl: string) {
+		const img = e.currentTarget as HTMLImageElement;
+		if (img.dataset.fallbackApplied) return;
+		img.dataset.fallbackApplied = '1';
+		img.src = fallbackUrl;
+	}
 </script>
 
 <div class="mini-map" aria-hidden="true">
@@ -44,7 +58,7 @@
 			<img
 				src={tile.url}
 				alt=""
-				loading="lazy"
+				onerror={(e) => handleTileError(e, tile.fallbackUrl)}
 				style="transform: translate({tile.left}px, {tile.top}px)"
 			/>
 		{/each}
@@ -70,6 +84,7 @@
 		top: 50%;
 		width: 0;
 		height: 0;
+		filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(92%) saturate(75%);
 	}
 
 	.tiles img {
@@ -81,7 +96,7 @@
 		max-width: none;
 		user-select: none;
 		pointer-events: none;
-		opacity: 0.92;
+		opacity: 0.94;
 	}
 
 	.pin {
