@@ -35,6 +35,7 @@
 	import { createTranslator, resolveLang } from '../i18n';
 	import { detectCarModel, resolveCarModel } from '../carColors';
 	import { computeAlerts } from '../alerts';
+	import { computeChargingCost } from '../tariff';
 	import {
 		convertAltitude,
 		convertDistance,
@@ -198,43 +199,35 @@
 			: undefined
 	);
 
-	let chargingCost = $derived.by(() => {
-		const price =
-			typeof config?.electricity_price === 'number' && Number.isFinite(config.electricity_price)
-				? config.electricity_price
-				: undefined;
-		const currency = config?.currency || '€';
-
-		let meterKwh: number | undefined;
-		if (config?.charger_energy_entity) {
-			const rawVal = Number(hass?.states?.[config.charger_energy_entity]?.state);
-			if (Number.isFinite(rawVal)) meterKwh = rawVal;
-		}
-		const meterCost = meterKwh !== undefined && price !== undefined ? meterKwh * price : undefined;
-
-		let estRemainingCost: number | undefined;
-		if (
-			car?.charging &&
-			car.chargePower !== undefined &&
-			car.timeToFull !== undefined &&
-			price !== undefined
-		) {
-			const remKwh = (car.chargePower * car.timeToFull) / 60;
-			if (remKwh > 0) estRemainingCost = remKwh * price;
-		}
-
-		if (meterKwh === undefined && estRemainingCost === undefined) return undefined;
-		return { meterKwh, meterCost, estRemainingCost, currency };
-	});
-
-	const fmtMoney = (val: number, currency: string) =>
-		`${new Intl.NumberFormat(langCode, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val)} ${currency}`;
-
 	let now = $state(Date.now());
 	onMount(() => {
 		const tick = setInterval(() => (now = Date.now()), 30_000);
 		return () => clearInterval(tick);
 	});
+
+	let chargingCost = $derived.by(() => {
+		const readNum = (entityId: string | undefined): number | undefined => {
+			if (!entityId) return undefined;
+			const val = Number(hass?.states?.[entityId]?.state);
+			return Number.isFinite(val) ? val : undefined;
+		};
+		return computeChargingCost({
+			tariffMode: config?.tariff_mode === 'dual' ? 'dual' : 'single',
+			nowMs: now,
+			priceHigh: config?.electricity_price,
+			priceLow: config?.electricity_price_low,
+			lowStart: config?.low_tariff_start,
+			lowEnd: config?.low_tariff_end,
+			currency: config?.currency || '€',
+			meterHighKwh: readNum(config?.charger_energy_entity),
+			meterLowKwh: readNum(config?.charger_energy_entity_low),
+			chargePowerKw: car?.charging ? car.chargePower : undefined,
+			timeToFullMin: car?.charging ? car.timeToFull : undefined
+		});
+	});
+
+	const fmtMoney = (val: number, currency: string) =>
+		`${new Intl.NumberFormat(langCode, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val)} ${currency}`;
 
 	/* formatting */
 	const fmt = (value: number | undefined, digits = 0) =>
@@ -1135,7 +1128,14 @@
 							<div class="kpi-strip">
 								{#if chargingCost.meterKwh !== undefined}
 									<div class="kpi-box">
-										<div class="lbl">{t('car_meter_energy')}</div>
+										<div class="lbl">
+											{t('car_meter_energy')}
+											{#if chargingCost.activeTariff}
+												<span class="tariff-badge" class:low={chargingCost.activeTariff === 'low'}>
+													{t(chargingCost.activeTariff === 'low' ? 'car_tariff_low' : 'car_tariff_high')}
+												</span>
+											{/if}
+										</div>
 										<div class="val ev">
 											{fmt(chargingCost.meterKwh, 1)} kWh{chargingCost.meterCost !== undefined
 												? ` · ${fmtMoney(chargingCost.meterCost, chargingCost.currency)}`
@@ -1145,7 +1145,14 @@
 								{/if}
 								{#if chargingCost.estRemainingCost !== undefined}
 									<div class="kpi-box">
-										<div class="lbl">{t('car_est_to_full')}</div>
+										<div class="lbl">
+											{t('car_est_to_full')}
+											{#if chargingCost.activeTariff && chargingCost.meterKwh === undefined}
+												<span class="tariff-badge" class:low={chargingCost.activeTariff === 'low'}>
+													{t(chargingCost.activeTariff === 'low' ? 'car_tariff_low' : 'car_tariff_high')}
+												</span>
+											{/if}
+										</div>
 										<div class="val">
 											~{fmtMoney(chargingCost.estRemainingCost, chargingCost.currency)}
 										</div>
@@ -3067,8 +3074,27 @@
 	}
 
 	.kpi-box .lbl {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
 		font-size: 0.62rem;
 		color: var(--car-dim);
+	}
+
+	.tariff-badge {
+		display: inline-block;
+		padding: 0.04rem 0.32rem;
+		border-radius: 4px;
+		font-size: 0.58rem;
+		font-weight: 700;
+		letter-spacing: 0.03em;
+		background: rgba(255, 169, 77, 0.18);
+		color: #ffb86c;
+	}
+
+	.tariff-badge.low {
+		background: rgba(91, 224, 157, 0.18);
+		color: var(--car-ok);
 	}
 
 	.kpi-box .val {
@@ -3151,6 +3177,22 @@
 		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 	}
 
+	.theme-light .seat-ctrl.heat .seg-mini button.sel.lvl {
+		background: var(--car-heat-soft);
+		color: var(--car-heat);
+		box-shadow: inset 0 0 0 1px rgba(234, 88, 12, 0.45);
+	}
+
+	.theme-light .seat-ctrl.vent .seg-mini button.sel.lvl {
+		background: var(--car-cool-soft);
+		color: var(--car-ev);
+		box-shadow: inset 0 0 0 1px rgba(2, 132, 199, 0.45);
+	}
+
+	.theme-light .tariff-badge {
+		color: var(--car-warn);
+	}
+
 	.theme-light .bar,
 	.theme-light .split-bar,
 	.theme-light .mini-bar {
@@ -3163,6 +3205,14 @@
 
 	.theme-light .toggle {
 		background: rgba(15, 23, 42, 0.22);
+	}
+
+	.theme-light .toggle.on {
+		background: var(--car-ev);
+	}
+
+	.theme-light .toggle.heat.on {
+		background: var(--car-heat);
 	}
 
 	/* ================= MEDIUM CONTAINER (2-col bento) ================= */

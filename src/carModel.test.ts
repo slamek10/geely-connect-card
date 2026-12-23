@@ -25,6 +25,7 @@ import {
 import { CAR_COLORS, CAR_MODELS, detectCarModel, resolveCarColor } from './carColors';
 import { createTranslator, resolveLang } from './i18n';
 import { computeAlerts } from './alerts';
+import { computeChargingCost, getActiveTariff } from './tariff';
 import {
 	convertAltitude,
 	convertDistance,
@@ -612,5 +613,51 @@ describe('units', () => {
 		expect(pressureDigits('bar')).toBe(2);
 		expect(pressureDigits('psi')).toBe(1);
 		expect(pressureDigits('kPa')).toBe(0);
+	});
+});
+
+describe('dual-tariff electricity cost', () => {
+	const at = (h: number, m = 0) => new Date(2026, 5, 15, h, m, 0).getTime();
+
+	it('detects active tariff across overnight low-tariff window (22:00-08:00)', () => {
+		expect(getActiveTariff(at(21, 59), '22:00', '08:00')).toBe('high');
+		expect(getActiveTariff(at(22, 0), '22:00', '08:00')).toBe('low');
+		expect(getActiveTariff(at(2, 30), '22:00', '08:00')).toBe('low');
+		expect(getActiveTariff(at(7, 59), '22:00', '08:00')).toBe('low');
+		expect(getActiveTariff(at(8, 0), '22:00', '08:00')).toBe('high');
+	});
+
+	it('sums High (VT) and Low (NT) meters with their respective prices', () => {
+		const res = computeChargingCost({
+			tariffMode: 'dual',
+			nowMs: at(23, 0),
+			priceHigh: 0.2,
+			priceLow: 0.1,
+			lowStart: '22:00',
+			lowEnd: '08:00',
+			currency: '€',
+			meterHighKwh: 10,
+			meterLowKwh: 20
+		});
+		expect(res?.meterKwh).toBe(30);
+		expect(res?.meterCost).toBeCloseTo(4.0, 2);
+		expect(res?.activeTariff).toBe('low');
+	});
+
+	it('splits estimated remaining charging cost across VT and NT windows', () => {
+		// Starts at 21:30 for 120 min at 6 kW: 30 min VT (3 kWh * 0.20 = 0.60) + 90 min NT (9 kWh * 0.10 = 0.90) = 1.50
+		const res = computeChargingCost({
+			tariffMode: 'dual',
+			nowMs: at(21, 30),
+			priceHigh: 0.2,
+			priceLow: 0.1,
+			lowStart: '22:00',
+			lowEnd: '08:00',
+			currency: '€',
+			chargePowerKw: 6,
+			timeToFullMin: 120
+		});
+		expect(res?.activeTariff).toBe('high');
+		expect(res?.estRemainingCost).toBeCloseTo(1.5, 2);
 	});
 });

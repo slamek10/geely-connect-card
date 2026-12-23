@@ -104,10 +104,20 @@ export interface GeelyCardConfig {
 	weather_entity?: string;
 	/** Optional sensor entity holding a human-readable street address */
 	address_entity?: string;
-	/** Optional wallbox/meter energy sensor (kWh) to compute charging cost */
+	/** Optional wallbox/meter energy sensor (kWh) — High tariff (VT) when tariff_mode is 'dual' */
 	charger_energy_entity?: string;
-	/** Optional electricity price per kWh (e.g. 0.15) */
+	/** Optional Low-tariff (NT) energy sensor (kWh) for dual-tariff utility meters */
+	charger_energy_entity_low?: string;
+	/** Electricity meter tariff mode: 'single' (default) or 'dual' (High/VT & Low/NT) */
+	tariff_mode?: 'single' | 'dual';
+	/** Electricity price per kWh (High / VT price in dual-tariff mode, e.g. 0.16) */
 	electricity_price?: number;
+	/** Low-tariff (Night / NT) electricity price per kWh (e.g. 0.08) */
+	electricity_price_low?: number;
+	/** Low-tariff start time in HH:MM (default: '22:00') */
+	low_tariff_start?: string;
+	/** Low-tariff end time in HH:MM (default: '08:00') */
+	low_tariff_end?: string;
 	/** Optional currency symbol for charging cost (default: '€') */
 	currency?: string;
 	/** Optional list of bento panels to hide */

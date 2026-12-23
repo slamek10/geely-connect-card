@@ -145,6 +145,8 @@ const EN: Record<string, string> = {
 	car_meter_energy: 'Meter energy',
 	car_est_cost: 'Est. cost',
 	car_est_to_full: 'Est. to full',
+	car_tariff_high: 'VT',
+	car_tariff_low: 'NT',
 	car_alert_rain_open: 'Rain detected while windows or sunroof are open!',
 	car_alert_unlocked_away: 'Vehicle is unlocked away from Home',
 	car_alert_low_12v: '12 V battery level is low'
@@ -285,6 +287,8 @@ const HR: Record<string, string> = {
 	car_meter_energy: 'Energija brojila',
 	car_est_cost: 'Procijenjeni trošak',
 	car_est_to_full: 'Do punog (procjena)',
+	car_tariff_high: 'VT',
+	car_tariff_low: 'NT',
 	car_alert_rain_open: 'Pada kiša dok su prozori ili krovni otvor otvoreni!',
 	car_alert_unlocked_away: 'Vozilo je otključano izvan zone Kod kuće',
 	car_alert_low_12v: 'Razina 12 V akumulatora je niska'
@@ -411,6 +415,8 @@ const DE: Record<string, string> = {
 	car_meter_energy: 'Zählerenergie',
 	car_est_cost: 'Gesch. Kosten',
 	car_est_to_full: 'Bis voll (ca.)',
+	car_tariff_high: 'HT',
+	car_tariff_low: 'NT',
 	car_alert_rain_open: 'Regen erkannt bei geöffneten Fenstern oder Schiebedach!',
 	car_alert_unlocked_away: 'Fahrzeug ist außerhalb von Zuhause entriegelt',
 	car_alert_low_12v: '12-V-Batterie ist schwach'
@@ -518,6 +524,8 @@ const SL: Record<string, string> = {
 	car_meter_energy: 'Energija števca',
 	car_est_cost: 'Ocenjeni strošek',
 	car_est_to_full: 'Do polnega (ocena)',
+	car_tariff_high: 'VT',
+	car_tariff_low: 'MT',
 	car_alert_rain_open: 'Dežuje, okna ali strešno okno pa so odprta!',
 	car_alert_unlocked_away: 'Vozilo je odklenjeno izven domače cone',
 	car_alert_low_12v: 'Nizka napolnjenost 12 V akumulatorja'
@@ -591,6 +599,8 @@ const PL: Record<string, string> = {
 	car_meter_energy: 'Energia licznika',
 	car_est_cost: 'Szac. koszt',
 	car_est_to_full: 'Do pełna (szac.)',
+	car_tariff_high: 'T1',
+	car_tariff_low: 'T2',
 	car_alert_rain_open: 'Wykryto deszcz przy otwartych oknach lub szyberdachu!',
 	car_alert_unlocked_away: 'Pojazd jest otwarty poza strefą Dom',
 	car_alert_low_12v: 'Niski poziom akumulatora 12 V'
@@ -664,6 +674,8 @@ const ES: Record<string, string> = {
 	car_meter_energy: 'Energía medidor',
 	car_est_cost: 'Costo est.',
 	car_est_to_full: 'Est. hasta 100 %',
+	car_tariff_high: 'Punta',
+	car_tariff_low: 'Valle',
 	car_alert_rain_open: '¡Lluvia detectada con ventanas o techo abiertos!',
 	car_alert_unlocked_away: 'El vehículo está desbloqueado fuera de Casa',
 	car_alert_low_12v: 'Nivel bajo de batería 12 V'
@@ -737,6 +749,8 @@ const FR: Record<string, string> = {
 	car_meter_energy: 'Énergie compteur',
 	car_est_cost: 'Coût est.',
 	car_est_to_full: 'Est. avant 100 %',
+	car_tariff_high: 'HP',
+	car_tariff_low: 'HC',
 	car_alert_rain_open: 'Pluie détectée avec vitres ou toit ouverts !',
 	car_alert_unlocked_away: 'Véhicule déverrouillé hors de la maison',
 	car_alert_low_12v: 'Niveau de batterie 12 V faible'

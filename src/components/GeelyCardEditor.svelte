@@ -11,6 +11,7 @@
 		type CarColorId,
 		type CarModelId
 	} from '../carColors';
+	import SearchableSelect, { type SelectOption } from './SearchableSelect.svelte';
 
 	let {
 		hass,
@@ -78,6 +79,10 @@
 			'weather_entity',
 			'address_entity',
 			'charger_energy_entity',
+			'charger_energy_entity_low',
+			'tariff_mode',
+			'low_tariff_start',
+			'low_tariff_end',
 			'currency',
 			'image',
 			'top_image',
@@ -88,6 +93,15 @@
 		}
 		if (next.electricity_price !== undefined && !Number.isFinite(next.electricity_price)) {
 			delete next.electricity_price;
+		}
+		if (
+			next.electricity_price_low !== undefined &&
+			!Number.isFinite(next.electricity_price_low)
+		) {
+			delete next.electricity_price_low;
+		}
+		if (next.tariff_mode === 'single') {
+			delete next.tariff_mode;
 		}
 		if (next.hidden_panels && next.hidden_panels.length === 0) delete next.hidden_panels;
 		if (next.quick_actions && next.quick_actions.length === 0) delete next.quick_actions;
@@ -129,28 +143,71 @@
 	);
 	let hiddenPanels = $derived(new Set<PanelId>(config.hidden_panels ?? []));
 
-	type EntityOption = { id: string; label: string };
-
-	function formatEntityOption(entityId: string): EntityOption {
+	function formatEntityOption(entityId: string): SelectOption {
 		const st = hass?.states?.[entityId];
 		const fn = typeof st?.attributes?.friendly_name === 'string' ? st.attributes.friendly_name : '';
 		return {
-			id: entityId,
-			label: fn && fn !== entityId ? `${fn} (${entityId})` : entityId
+			value: entityId,
+			label: fn || entityId,
+			sublabel: fn && fn !== entityId ? entityId : undefined
 		};
 	}
 
-	let weatherEntities = $derived.by<EntityOption[]>(() => {
+	let vehicleOptions = $derived<SelectOption[]>([
+		{ value: '', label: 'Auto-detect first Geely Connect vehicle' },
+		...availableDevices.map((d) => ({ value: d.id, label: d.label }))
+	]);
+
+	let modelOptions = $derived<SelectOption[]>([
+		{ value: '', label: `Auto-detect (${activeModelDef.name})` },
+		...CAR_MODELS.map((m) => ({ value: m.id, label: m.name }))
+	]);
+
+	const modeOptions: SelectOption[] = [
+		{ value: 'full', label: 'Full Dashboard' },
+		{ value: 'compact', label: 'Compact Mini (+ popup)' }
+	];
+
+	const themeOptions: SelectOption[] = [
+		{ value: 'dark', label: 'Dark (default)' },
+		{ value: 'light', label: 'Light' },
+		{ value: 'auto', label: 'Auto (Home Assistant)' }
+	];
+
+	const unitSystemOptions: SelectOption[] = [
+		{ value: 'auto', label: 'Auto (Home Assistant)' },
+		{ value: 'metric', label: 'Metric (km, °C, bar)' },
+		{ value: 'imperial', label: 'Imperial (mi, °F, psi)' }
+	];
+
+	const pressureUnitOptions: SelectOption[] = [
+		{ value: 'auto', label: 'Auto' },
+		{ value: 'bar', label: 'bar' },
+		{ value: 'psi', label: 'psi' },
+		{ value: 'kPa', label: 'kPa' }
+	];
+
+	const languageOptions: SelectOption[] = [
+		...SUPPORTED_LANGUAGES.map((l) => ({ value: l.code, label: l.label })),
+		{ value: 'auto', label: 'Auto (Home Assistant language)' }
+	];
+
+	const tariffModeOptions: SelectOption[] = [
+		{ value: 'single', label: 'Single tariff (1-tarifno)' },
+		{ value: 'dual', label: 'Dual tariff — High / Low (2-tarifno VT/NT)' }
+	];
+
+	let weatherEntities = $derived.by<SelectOption[]>(() => {
 		const ids = Object.keys(hass?.states ?? {})
 			.filter((id) => id.startsWith('weather.'))
 			.sort();
 		if (config.weather_entity && !ids.includes(config.weather_entity)) {
 			ids.unshift(config.weather_entity);
 		}
-		return ids.map(formatEntityOption);
+		return [{ value: '', label: 'None' }, ...ids.map(formatEntityOption)];
 	});
 
-	let addressEntities = $derived.by<EntityOption[]>(() => {
+	let addressEntities = $derived.by<SelectOption[]>(() => {
 		const allSensors = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith('sensor.'));
 		const priorityRe = /address|adresa|geocode|location|lokacij|street|ulica|place|grad|city/i;
 		const prioritized = allSensors
@@ -164,10 +221,10 @@
 		if (config.address_entity && !ids.includes(config.address_entity)) {
 			ids.unshift(config.address_entity);
 		}
-		return ids.map(formatEntityOption);
+		return [{ value: '', label: 'None' }, ...ids.map(formatEntityOption)];
 	});
 
-	let energyEntities = $derived.by<EntityOption[]>(() => {
+	let energyEntities = $derived.by<SelectOption[]>(() => {
 		const ids = Object.keys(hass?.states ?? {})
 			.filter((id) => {
 				if (!id.startsWith('sensor.')) return false;
@@ -180,36 +237,33 @@
 		if (config.charger_energy_entity && !ids.includes(config.charger_energy_entity)) {
 			ids.unshift(config.charger_energy_entity);
 		}
-		return ids.map(formatEntityOption);
+		if (config.charger_energy_entity_low && !ids.includes(config.charger_energy_entity_low)) {
+			ids.unshift(config.charger_energy_entity_low);
+		}
+		return [{ value: '', label: 'None' }, ...ids.map(formatEntityOption)];
 	});
 </script>
 
 <div class="editor">
-	<label class="field">
+	<div class="field">
 		<span>Vehicle (auto-detected if empty)</span>
-		<select
+		<SearchableSelect
+			options={vehicleOptions}
 			value={config.device_id ?? ''}
-			onchange={(e) => update({ device_id: (e.currentTarget as HTMLSelectElement).value })}
-		>
-			<option value="">Auto-detect first Geely Connect vehicle</option>
-			{#each availableDevices as dev (dev.id)}
-				<option value={dev.id}>{dev.label}</option>
-			{/each}
-		</select>
-	</label>
+			searchPlaceholder="Search vehicles..."
+			onChange={(v) => update({ device_id: v })}
+		/>
+	</div>
 
-	<label class="field">
+	<div class="field">
 		<span>Vehicle Model</span>
-		<select
+		<SearchableSelect
+			options={modelOptions}
 			value={config.model ?? ''}
-			onchange={(e) => selectModel((e.currentTarget as HTMLSelectElement).value)}
-		>
-			<option value="">Auto-detect ({activeModelDef.name})</option>
-			{#each CAR_MODELS as m (m.id)}
-				<option value={m.id}>{m.name}</option>
-			{/each}
-		</select>
-	</label>
+			searchPlaceholder="Search models..."
+			onChange={(v) => selectModel(v)}
+		/>
+	</div>
 
 	<div class="field">
 		<span>Vehicle Color ({activeModelDef.name})</span>
@@ -241,34 +295,25 @@
 	</label>
 
 	<div class="row-2">
-		<label class="field">
+		<div class="field">
 			<span>Display Mode</span>
-			<select
+			<SearchableSelect
+				options={modeOptions}
 				value={config.mode ?? 'full'}
-				onchange={(e) =>
-					update({
-						mode: (e.currentTarget as HTMLSelectElement).value as 'full' | 'compact'
-					})}
-			>
-				<option value="full">Full Dashboard</option>
-				<option value="compact">Compact Mini (+ popup)</option>
-			</select>
-		</label>
+				searchPlaceholder="Search modes..."
+				onChange={(v) => update({ mode: v as 'full' | 'compact' })}
+			/>
+		</div>
 
-		<label class="field">
+		<div class="field">
 			<span>Theme</span>
-			<select
+			<SearchableSelect
+				options={themeOptions}
 				value={config.theme ?? 'dark'}
-				onchange={(e) =>
-					update({
-						theme: (e.currentTarget as HTMLSelectElement).value as 'dark' | 'light' | 'auto'
-					})}
-			>
-				<option value="dark">Dark (default)</option>
-				<option value="light">Light</option>
-				<option value="auto">Auto (Home Assistant)</option>
-			</select>
-		</label>
+				searchPlaceholder="Search themes..."
+				onChange={(v) => update({ theme: v as 'dark' | 'light' | 'auto' })}
+			/>
+		</div>
 	</div>
 
 	{#if config.mode === 'compact'}
@@ -284,131 +329,185 @@
 	{/if}
 
 	<div class="row-2">
-		<label class="field">
+		<div class="field">
 			<span>Unit System</span>
-			<select
+			<SearchableSelect
+				options={unitSystemOptions}
 				value={config.unit_system ?? 'auto'}
-				onchange={(e) =>
-					update({
-						unit_system: (e.currentTarget as HTMLSelectElement).value as
-							| 'auto'
-							| 'metric'
-							| 'imperial'
-					})}
-			>
-				<option value="auto">Auto (Home Assistant)</option>
-				<option value="metric">Metric (km, °C, bar)</option>
-				<option value="imperial">Imperial (mi, °F, psi)</option>
-			</select>
-		</label>
+				searchPlaceholder="Search units..."
+				onChange={(v) => update({ unit_system: v as 'auto' | 'metric' | 'imperial' })}
+			/>
+		</div>
 
-		<label class="field">
+		<div class="field">
 			<span>Tire Pressure Unit</span>
-			<select
+			<SearchableSelect
+				options={pressureUnitOptions}
 				value={config.pressure_unit ?? 'auto'}
-				onchange={(e) =>
-					update({
-						pressure_unit: (e.currentTarget as HTMLSelectElement).value as
-							| 'auto'
-							| 'bar'
-							| 'psi'
-							| 'kPa'
-					})}
-			>
-				<option value="auto">Auto</option>
-				<option value="bar">bar</option>
-				<option value="psi">psi</option>
-				<option value="kPa">kPa</option>
-			</select>
-		</label>
+				searchPlaceholder="Search pressure..."
+				onChange={(v) => update({ pressure_unit: v as 'auto' | 'bar' | 'psi' | 'kPa' })}
+			/>
+		</div>
 	</div>
 
-	<label class="field">
+	<div class="field">
 		<span>Language</span>
-		<select
+		<SearchableSelect
+			options={languageOptions}
 			value={config.language ?? 'en'}
-			onchange={(e) =>
-				update({
-					language: (e.currentTarget as HTMLSelectElement).value as LangCode | 'auto'
-				})}
-		>
-			{#each SUPPORTED_LANGUAGES as langOpt (langOpt.code)}
-				<option value={langOpt.code}>{langOpt.label}</option>
-			{/each}
-			<option value="auto">Auto (Home Assistant language)</option>
-		</select>
-	</label>
+			searchPlaceholder="Search languages..."
+			onChange={(v) => update({ language: v as LangCode | 'auto' })}
+		/>
+	</div>
 
 	<div class="section-lbl">Smart Alerts & Optional Entities</div>
 
-	<div class="row-2">
-		<label class="field">
-			<span>Weather Entity (rain alert)</span>
-			<select
-				value={config.weather_entity ?? ''}
-				onchange={(e) => update({ weather_entity: (e.currentTarget as HTMLSelectElement).value })}
-			>
-				<option value="">None</option>
-				{#each weatherEntities as ent (ent.id)}
-					<option value={ent.id}>{ent.label}</option>
-				{/each}
-			</select>
-		</label>
-
-		<label class="field">
-			<span>Address Entity (optional)</span>
-			<select
-				value={config.address_entity ?? ''}
-				onchange={(e) => update({ address_entity: (e.currentTarget as HTMLSelectElement).value })}
-			>
-				<option value="">None</option>
-				{#each addressEntities as ent (ent.id)}
-					<option value={ent.id}>{ent.label}</option>
-				{/each}
-			</select>
-		</label>
+	<div class="field">
+		<span>Weather Entity (rain alert)</span>
+		<SearchableSelect
+			options={weatherEntities}
+			value={config.weather_entity ?? ''}
+			searchPlaceholder="Search weather entities..."
+			onChange={(v) => update({ weather_entity: v })}
+		/>
 	</div>
 
-	<div class="row-3">
-		<label class="field">
-			<span>Charger Energy Entity (kWh)</span>
-			<select
-				value={config.charger_energy_entity ?? ''}
-				onchange={(e) =>
-					update({ charger_energy_entity: (e.currentTarget as HTMLSelectElement).value })}
-			>
-				<option value="">None</option>
-				{#each energyEntities as ent (ent.id)}
-					<option value={ent.id}>{ent.label}</option>
-				{/each}
-			</select>
-		</label>
-
-		<label class="field">
-			<span>Price / kWh</span>
-			<input
-				type="number"
-				step="0.01"
-				min="0"
-				placeholder="0.15"
-				value={config.electricity_price ?? ''}
-				oninput={(e) => {
-					const raw = (e.currentTarget as HTMLInputElement).value;
-					update({ electricity_price: raw === '' ? undefined : Number(raw) });
-				}}
-			/>
-		</label>
-
-		<label class="field">
-			<span>Currency</span>
-			<input
-				type="text"
-				placeholder="€"
-				value={config.currency ?? ''}
-				oninput={(e) => update({ currency: (e.currentTarget as HTMLInputElement).value })}
-			/>
-		</label>
+	<div class="field">
+		<span>Address Entity (optional)</span>
+		<SearchableSelect
+			options={addressEntities}
+			value={config.address_entity ?? ''}
+			searchPlaceholder="Search sensor entities..."
+			onChange={(v) => update({ address_entity: v })}
+		/>
 	</div>
+
+	<div class="section-lbl">Charging Cost & Electricity Tariff</div>
+
+	<div class="field">
+		<span>Electricity Meter Tariff</span>
+		<SearchableSelect
+			options={tariffModeOptions}
+			value={config.tariff_mode ?? 'single'}
+			searchPlaceholder="Search tariff..."
+			onChange={(v) => update({ tariff_mode: v as 'single' | 'dual' })}
+		/>
+	</div>
+
+	<div class="field">
+		<span>
+			{config.tariff_mode === 'dual'
+				? 'Charger Energy Entity — High Tariff / VT (kWh)'
+				: 'Charger Energy Entity (kWh)'}
+		</span>
+		<SearchableSelect
+			options={energyEntities}
+			value={config.charger_energy_entity ?? ''}
+			searchPlaceholder="Search energy sensors..."
+			onChange={(v) => update({ charger_energy_entity: v })}
+		/>
+	</div>
+
+	{#if config.tariff_mode === 'dual'}
+		<div class="field">
+			<span>Charger Energy Entity — Low Tariff / NT (optional)</span>
+			<SearchableSelect
+				options={energyEntities}
+				value={config.charger_energy_entity_low ?? ''}
+				searchPlaceholder="Search energy sensors..."
+				onChange={(v) => update({ charger_energy_entity_low: v })}
+			/>
+		</div>
+
+		<div class="row-3">
+			<label class="field">
+				<span>High / VT Price</span>
+				<input
+					type="number"
+					step="0.01"
+					min="0"
+					placeholder="0.16"
+					value={config.electricity_price ?? ''}
+					oninput={(e) => {
+						const raw = (e.currentTarget as HTMLInputElement).value;
+						update({ electricity_price: raw === '' ? undefined : Number(raw) });
+					}}
+				/>
+			</label>
+
+			<label class="field">
+				<span>Low / NT Price</span>
+				<input
+					type="number"
+					step="0.01"
+					min="0"
+					placeholder="0.08"
+					value={config.electricity_price_low ?? ''}
+					oninput={(e) => {
+						const raw = (e.currentTarget as HTMLInputElement).value;
+						update({ electricity_price_low: raw === '' ? undefined : Number(raw) });
+					}}
+				/>
+			</label>
+
+			<label class="field">
+				<span>Currency</span>
+				<input
+					type="text"
+					placeholder="€"
+					value={config.currency ?? ''}
+					oninput={(e) => update({ currency: (e.currentTarget as HTMLInputElement).value })}
+				/>
+			</label>
+		</div>
+
+		<div class="row-2">
+			<label class="field">
+				<span>Low Tariff Start (NT)</span>
+				<input
+					type="time"
+					value={config.low_tariff_start ?? '22:00'}
+					oninput={(e) => update({ low_tariff_start: (e.currentTarget as HTMLInputElement).value })}
+				/>
+			</label>
+
+			<label class="field">
+				<span>Low Tariff End (NT)</span>
+				<input
+					type="time"
+					value={config.low_tariff_end ?? '08:00'}
+					oninput={(e) => update({ low_tariff_end: (e.currentTarget as HTMLInputElement).value })}
+				/>
+			</label>
+		</div>
+	{:else}
+		<div class="row-2">
+			<label class="field">
+				<span>Price / kWh</span>
+				<input
+					type="number"
+					step="0.01"
+					min="0"
+					placeholder="0.15"
+					value={config.electricity_price ?? ''}
+					oninput={(e) => {
+						const raw = (e.currentTarget as HTMLInputElement).value;
+						update({ electricity_price: raw === '' ? undefined : Number(raw) });
+					}}
+				/>
+			</label>
+
+			<label class="field">
+				<span>Currency</span>
+				<input
+					type="text"
+					placeholder="€"
+					value={config.currency ?? ''}
+					oninput={(e) => update({ currency: (e.currentTarget as HTMLInputElement).value })}
+				/>
+			</label>
+		</div>
+	{/if}
 
 	<div class="section-lbl">Visible Panels</div>
 	<div class="toggles">
@@ -533,8 +632,7 @@
 		opacity: 0.85;
 	}
 
-	.field input,
-	.field select {
+	.field input {
 		padding: 0.42rem 0.55rem;
 		border-radius: 6px;
 		border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.35));
@@ -601,7 +699,7 @@
 
 	.row-3 {
 		display: grid;
-		grid-template-columns: 1.6fr 0.8fr 0.6fr;
+		grid-template-columns: 1fr 1fr 0.65fr;
 		gap: 0.5rem;
 	}
 
