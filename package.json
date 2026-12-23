@@ -1,0 +1,25 @@
+{
+	"name": "geely-connect-card",
+	"version": "1.0.0",
+	"description": "Home Assistant Lovelace custom card for Geely vehicles via geely_connect",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/slamek10/geely-connect-card.git"
+	},
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"test": "vitest run",
+		"check": "svelte-check --tsconfig ./tsconfig.json"
+	},
+	"devDependencies": {
+		"@sveltejs/vite-plugin-svelte": "^5.0.3",
+		"svelte": "^5.28.0",
+		"svelte-check": "^4.1.5",
+		"typescript": "^5.8.2",
+		"vite": "^6.2.0",
+		"vitest": "^3.0.9"
+	}
+}

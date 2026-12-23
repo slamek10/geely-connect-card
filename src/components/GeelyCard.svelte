@@ -1,0 +1,2467 @@
+<script lang="ts">
+	/**
+	 * Geely Connect Lovelace Card — extracted from bastion-ha's CarModal.
+	 * Displays energy, charging, climate, doors/windows/tires, driving,
+	 * location, and service telemetry with quick actions for geely_connect.
+	 */
+	import { onMount } from 'svelte';
+	import type { GeelyCardConfig, HomeAssistant } from '../types';
+	import {
+		OPENING_NAMES,
+		bodyStatus,
+		carDeviceId,
+		carDeviceName,
+		carModel,
+		openParts,
+		registryFromPrefix,
+		type CarKey,
+		type CarRegistryEntry,
+		type CarSelect,
+		type Tire
+	} from '../carModel';
+	import {
+		CAR_ACTIONS,
+		CONFIRM_MS,
+		carActions,
+		climateTempCall,
+		coverCall,
+		refreshCall,
+		selectCall,
+		timeCall,
+		toggleCall,
+		type CarAction,
+		type ServiceCall
+	} from '../carActions';
+	import { createTranslator, resolveLang } from '../i18n';
+	import HaIcon from './HaIcon.svelte';
+	import CarImage from './CarImage.svelte';
+	import CarTopView from './CarTopView.svelte';
+	import MiniMap from './MiniMap.svelte';
+
+	let {
+		hass,
+		config,
+		onMoreInfo
+	}: {
+		hass: HomeAssistant | undefined;
+		config: GeelyCardConfig;
+		onMoreInfo?: (entityId: string) => void;
+	} = $props();
+
+	let langCode = $derived(
+		resolveLang(config?.language || hass?.locale?.language || hass?.language)
+	);
+	let t = $derived(createTranslator(langCode));
+
+	let resolved = $derived.by(() => {
+		const states = hass?.states;
+		const haEntities = hass?.entities as Record<string, CarRegistryEntry> | undefined;
+
+		if (config?.entity_prefix) {
+			const synthetic = registryFromPrefix(states, config.entity_prefix);
+			const prefixId = config.entity_prefix.replace(/_+$/, '');
+			return {
+				registry: synthetic,
+				deviceId: prefixId,
+				deviceName: config.name || 'Geely'
+			};
+		}
+
+		const id = carDeviceId(haEntities, config?.device_id);
+		if (!id) {
+			return { registry: haEntities, deviceId: undefined, deviceName: config?.name };
+		}
+
+		const devName = config?.name || carDeviceName(hass?.devices?.[id]);
+		return { registry: haEntities, deviceId: id, deviceName: devName };
+	});
+
+	let car = $derived(
+		resolved.deviceId
+			? carModel(hass?.states, resolved.registry, resolved.deviceId, resolved.deviceName)
+			: undefined
+	);
+	let actions = $derived(car ? carActions(car) : {});
+	let locked = $derived(car?.driving ?? false);
+	let hasEntities = $derived(car ? Object.keys(car.ids).length > 0 : false);
+
+	let now = $state(Date.now());
+	onMount(() => {
+		const tick = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(tick);
+	});
+
+	/* formatting */
+	const fmt = (value: number | undefined, digits = 0) =>
+		value === undefined
+			? ''
+			: new Intl.NumberFormat(langCode, { maximumFractionDigits: digits }).format(value);
+
+	const clock = (ms: number | undefined) =>
+		ms === undefined
+			? ''
+			: new Date(ms).toLocaleTimeString(langCode, { hour: '2-digit', minute: '2-digit' });
+
+	const duration = (minutes: number | undefined) => {
+		if (minutes === undefined) return '';
+		const h = Math.floor(minutes / 60);
+		const m = Math.round(minutes % 60);
+		return h ? `${h} h ${m} min` : `${m} min`;
+	};
+
+	const ago = (ms: number | undefined) => {
+		if (ms === undefined) return '';
+		const minutes = Math.round((ms - now) / 60_000);
+		const rtf = new Intl.RelativeTimeFormat(langCode, { numeric: 'auto', style: 'short' });
+		if (Math.abs(minutes) < 60) return rtf.format(minutes, 'minute');
+		if (Math.abs(minutes) < 48 * 60) return rtf.format(Math.round(minutes / 60), 'hour');
+		return rtf.format(Math.round(minutes / 1440), 'day');
+	};
+
+	let doneAt = $derived(
+		car
+			? (car.chargeDoneAt ??
+					(car.timeToFull !== undefined ? now + car.timeToFull * 60_000 : undefined))
+			: undefined
+	);
+
+	const ZONES: Record<string, string> = { home: 'car_home', not_home: 'car_away' };
+	let zoneName = $derived(
+		car?.zone === undefined ? undefined : ZONES[car.zone] ? t(ZONES[car.zone]) : car.zone
+	);
+
+	let openText = $derived(
+		car ? car.openings.map((key) => t(OPENING_NAMES[key])).join(', ') : ''
+	);
+	let body = $derived(car ? bodyStatus(car, t) : { level: 'ok' as const, text: '' });
+	let parts = $derived(car ? openParts(car) : []);
+
+	const BODY_ICONS = {
+		ok: 'mdi:check-circle',
+		warn: 'mdi:lock-open-variant',
+		bad: 'mdi:alert-circle'
+	};
+
+	let heroGlow = $derived.by(() => {
+		if (!car) return 'rgba(76, 201, 255, 0.16)';
+		if (car.charging) return 'rgba(76, 201, 255, 0.26)';
+		if (car.switches.defrost || car.climateOn) return 'rgba(255, 126, 71, 0.22)';
+		if (!car.allClosed) return 'rgba(255, 107, 107, 0.22)';
+		return 'rgba(91, 224, 157, 0.16)';
+	});
+
+	/* service calls + error toast */
+	let busy = $state<Record<string, boolean>>({});
+	let errorToast = $state<string | undefined>();
+	let errorTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function showError(msg: string) {
+		errorToast = msg;
+		clearTimeout(errorTimer);
+		errorTimer = setTimeout(() => (errorToast = undefined), 4500);
+	}
+
+	async function run(id: string, call: ServiceCall | undefined) {
+		if (!call || !hass || busy[id]) return;
+		busy[id] = true;
+		try {
+			await hass.callService(call.domain, call.service, call.data);
+		} catch (error: unknown) {
+			const err = error as { message?: string; code?: string };
+			showError(`${t('car_failed')}: ${err?.message ?? err?.code ?? String(error)}`);
+		} finally {
+			busy[id] = false;
+		}
+	}
+
+	/* thermostat target temperature */
+	let localTargetTemp = $state<number | undefined>(undefined);
+	$effect(() => {
+		if (car?.targetTemp !== undefined) localTargetTemp = car.targetTemp;
+	});
+	let displayTargetTemp = $derived(localTargetTemp ?? car?.targetTemp ?? 21.5);
+	let tempMin = $derived(car?.minTemp ?? 16);
+	let tempMax = $derived(car?.maxTemp ?? 30);
+	let tempStep = $derived(car?.tempStep ?? 0.5);
+
+	function stepTemp(direction: -1 | 1) {
+		if (locked || !car?.ids.climate) return;
+		const next = Math.min(
+			tempMax,
+			Math.max(tempMin, Number((displayTargetTemp + direction * tempStep).toFixed(1)))
+		);
+		localTargetTemp = next;
+		void run('climate-temp', climateTempCall(car.ids.climate, next));
+	}
+
+	/* two-tap confirmation for unlocking/opening */
+	let pending = $state<CarAction | undefined>();
+	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function tapAction(key: CarAction) {
+		const action = actions[key];
+		if (!action || locked) return;
+		if (action.confirm && pending !== key) {
+			pending = key;
+			clearTimeout(pendingTimer);
+			pendingTimer = setTimeout(() => (pending = undefined), CONFIRM_MS);
+			return;
+		}
+		pending = undefined;
+		clearTimeout(pendingTimer);
+		void run(key, action.call);
+	}
+
+	const ACTION_LOOK: Record<CarAction, { icon: string; label: string; heat?: boolean }> = {
+		lock: { icon: 'mdi:lock-open-variant-outline', label: 'car_unlock' },
+		climate: { icon: 'mdi:fan', label: 'car_climate_action' },
+		defrost: { icon: 'mdi:car-defrost-front', label: 'car_defrost_action', heat: true },
+		seat: { icon: 'mdi:car-seat-heater', label: 'car_seat_action', heat: true },
+		ventilate: { icon: 'mdi:window-shutter-open', label: 'car_ventilate_action' },
+		trunk: { icon: 'mdi:car-back', label: 'car_trunk_action' },
+		find: { icon: 'mdi:car-search-outline', label: 'car_find_action' },
+		charging: { icon: 'mdi:ev-station', label: 'car_charging_action' }
+	};
+
+	const actionLook = (key: CarAction) =>
+		key === 'lock' && car?.locked === false
+			? { icon: 'mdi:lock-outline', label: 'car_lock', heat: false }
+			: ACTION_LOOK[key];
+
+	const toggle = (key: CarKey) =>
+		run(key, car?.ids[key] ? toggleCall(car.ids[key]!) : undefined);
+
+	const seatLabel = (index: number) => (index === 0 ? t('car_off') : String(index));
+	function setSeat(seat: CarSelect | undefined, option: string) {
+		if (locked || !seat || seat.value === option) return;
+		void run(`seat-${seat.entity_id}`, selectCall(seat.entity_id, option));
+	}
+
+	function setCover(key: 'all_windows' | 'sunroof' | 'sunshade', openState: boolean) {
+		const entity_id = car?.ids[key];
+		if (locked || !entity_id) return;
+		void run(`cover-${key}`, coverCall(entity_id, openState));
+	}
+
+	function setScheduleTime(
+		key: 'scheduled_charging_start' | 'scheduled_charging_end',
+		value: string
+	) {
+		const entity_id = car?.ids[key];
+		if (locked || !entity_id || !value) return;
+		void run(`time-${key}`, timeCall(entity_id, value));
+	}
+
+	const TIRE_NAMES: Record<Tire['position'], string> = {
+		fl: 'car_tire_fl',
+		fr: 'car_tire_fr',
+		rl: 'car_tire_rl',
+		rr: 'car_tire_rr'
+	};
+	const tire = (position: Tire['position']) => car?.tires.find((x) => x.position === position);
+
+	let connectionText = $derived.by(() => {
+		if (!car) return undefined;
+		if (car.charging) return `${t('car_charging_now')} (${car.dc ? 'DC' : 'AC'})`;
+		if (car.plugged) return t('car_plugged');
+		return car.chargeConnection === undefined ? undefined : t('car_unplugged');
+	});
+
+	let scheduledTripText = $derived.by(() => {
+		if (!car) return undefined;
+		if (car.scheduledTripWeekly === undefined && car.scheduledTripOneOff === undefined)
+			return undefined;
+		const active: string[] = [];
+		if (car.scheduledTripWeekly) active.push(t('car_scheduled_trip_weekly'));
+		if (car.scheduledTripOneOff) active.push(t('car_scheduled_trip_one_off'));
+		return active.length ? active.join(' · ') : t('car_inactive');
+	});
+
+	let hvTelemetryText = $derived.by(() => {
+		if (!car) return undefined;
+		const partsList: string[] = [];
+		if (car.packPower !== undefined) partsList.push(`${fmt(car.packPower, 1)} kW`);
+		if (car.dc && (car.dcChargeVoltage || car.dcChargeCurrent)) {
+			const dcBits = [
+				car.dcChargeVoltage ? `${fmt(car.dcChargeVoltage)} V` : '',
+				car.dcChargeCurrent ? `${fmt(car.dcChargeCurrent, 1)} A` : ''
+			].filter(Boolean);
+			if (dcBits.length) partsList.push(`${dcBits.join(' / ')} DC`);
+		} else if (car.dischargeVoltage || car.dischargeCurrent) {
+			const disBits = [
+				car.dischargeVoltage ? `${fmt(car.dischargeVoltage)} V` : '',
+				car.dischargeCurrent ? `${fmt(car.dischargeCurrent, 1)} A` : ''
+			].filter(Boolean);
+			if (disBits.length) partsList.push(disBits.join(' / '));
+		} else if (car.chargeVoltage !== undefined) {
+			partsList.push(`${fmt(car.chargeVoltage)} V AC`);
+		}
+		return partsList.length ? partsList.join(' · ') : undefined;
+	});
+
+	let split = $derived.by(() => {
+		if (!car) return undefined;
+		const battery = car.kmOnBattery ?? 0;
+		const fuel = car.kmOnFuel ?? 0;
+		const total = battery + fuel;
+		return total > 0 ? { battery, fuel, share: (battery / total) * 100 } : undefined;
+	});
+
+	let hasSeats = $derived(
+		Boolean(
+			car &&
+				(car.seatHeatDriver ||
+					car.seatHeatPassenger ||
+					car.seatVentDriver ||
+					car.seatVentPassenger)
+		)
+	);
+
+	let avgConsumptionText = $derived(
+		car
+			? [
+					car.averageConsumption !== undefined ? `${fmt(car.averageConsumption, 1)} kWh` : '',
+					car.fuelConsumption !== undefined ? `${fmt(car.fuelConsumption, 1)} L` : ''
+				]
+					.filter(Boolean)
+					.join(' · ')
+			: ''
+	);
+
+	let avgSpeedEffText = $derived(
+		car
+			? [
+					car.averageSpeed !== undefined ? `${fmt(car.averageSpeed)} km/h` : '',
+					car.tripInProgress
+						? t('car_trip_in_progress')
+						: car.efficiency !== undefined && car.efficiency > 0
+							? `${fmt(car.efficiency, 1)}`
+							: ''
+				]
+					.filter(Boolean)
+					.join(' · ')
+			: ''
+	);
+
+	const openMoreInfo = (key: CarKey) => {
+		const entityId = car?.ids[key];
+		if (entityId) onMoreInfo?.(entityId);
+	};
+
+	let showHeader = $derived(config?.show_header !== false);
+	let showChips = $derived(config?.show_chips !== false);
+	let showFooter = $derived(config?.show_footer !== false);
+</script>
+
+{#snippet toggleRow(label: string, key: CarKey, value: boolean | undefined, heat = false)}
+	{#if car?.ids[key] && value !== undefined}
+		<div class="kv">
+			<span class="k">{label}</span>
+			<button
+				class="toggle"
+				class:on={value}
+				class:heat
+				class:busy={busy[key]}
+				role="switch"
+				aria-checked={value}
+				aria-label={label}
+				disabled={locked}
+				onclick={() => toggle(key)}
+			></button>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet seatMini(seat: CarSelect | undefined, kind: 'heat' | 'vent', label: string)}
+	{#if seat}
+		<div class="seat-ctrl {kind}">
+			<HaIcon icon={kind === 'heat' ? 'mdi:car-seat-heater' : 'mdi:fan'} size="0.85rem" />
+			<span class="seg-mini" role="radiogroup" aria-label={label}>
+				{#each seat.options as option, index (option)}
+					<button
+						role="radio"
+						aria-checked={seat.value === option}
+						class:sel={seat.value === option}
+						class:lvl={index > 0}
+						class:busy={busy[`seat-${seat.entity_id}`]}
+						disabled={locked}
+						onclick={() => setSeat(seat, option)}>{seatLabel(index)}</button
+					>
+				{/each}
+			</span>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet coverRow(
+	label: string,
+	key: 'all_windows' | 'sunroof' | 'sunshade',
+	state: string | undefined
+)}
+	{#if car?.ids[key] && state !== undefined}
+		{@const isOpenState = state !== 'closed'}
+		<div class="kv">
+			<button class="k-link" onclick={() => openMoreInfo(key)}>{label}</button>
+			<div class="cover-ctrl" class:busy={busy[`cover-${key}`]}>
+				<button class:sel={!isOpenState} disabled={locked} onclick={() => setCover(key, false)}>
+					{t('car_action_close')}
+				</button>
+				<button
+					class:sel={isOpenState}
+					class:open={isOpenState}
+					disabled={locked}
+					onclick={() => setCover(key, true)}
+				>
+					{t('car_action_open')}
+				</button>
+			</div>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet row(
+	label: string,
+	value: string | undefined,
+	onclick?: () => void,
+	tone?: 'ev' | 'ok' | 'warn' | 'dim'
+)}
+	{#if value}
+		<div class="kv text">
+			<span class="k">{label}</span>
+			{#if onclick}
+				<button class="link v {tone ?? ''}" {onclick}>{value}</button>
+			{:else}
+				<span class="v {tone ?? ''}">{value}</span>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet tirePill(position: Tire['position'])}
+	{@const tp = tire(position)}
+	{#if tp}
+		<div class="tire-pill" class:warn={tp.level === 'low'} class:bad={tp.level === 'flat'}>
+			<div class="p">
+				{fmt(tp.pressure, 2)} <span class="u">bar</span>
+			</div>
+			<div class="meta">
+				{t(TIRE_NAMES[position])}{tp.temperature !== undefined
+					? ` · ${fmt(tp.temperature)} °C`
+					: ''}
+			</div>
+		</div>
+	{:else}
+		<div class="tire-pill empty"></div>
+	{/if}
+{/snippet}
+
+<div class="geely-card-shell">
+	{#if !car || !hasEntities}
+		<div class="empty-state">
+			<div class="car-emblem">
+				<HaIcon icon="mdi:car-electric-outline" size="1.5rem" />
+			</div>
+			<div class="empty-title">{t('car_not_found')}</div>
+			<div class="empty-hint">{t('car_not_found_hint')}</div>
+		</div>
+	{:else}
+		{#if errorToast}
+			<div class="error-toast" role="alert">
+				<HaIcon icon="mdi:alert-circle" size="1rem" />
+				<span>{errorToast}</span>
+			</div>
+		{/if}
+
+		{#if showHeader}
+			<div class="head">
+				<div class="car-emblem">
+					<HaIcon icon="mdi:car-electric-outline" size="1.35rem" />
+				</div>
+				<div class="names">
+					<h1>{car.name}</h1>
+					<div class="sub">
+						<span class="live-dot" class:offline={car.connected === false}></span>
+						<span>
+							{[
+								car.reportedAt !== undefined
+									? `${t('car_reported')} ${ago(car.reportedAt)}`
+									: '',
+								car.totalKm !== undefined ? `${t('car_total')} ${fmt(car.totalKm)} km` : ''
+							]
+								.filter(Boolean)
+								.join(' · ')}
+						</span>
+					</div>
+				</div>
+				{#if car.ids.refresh_data}
+					<button
+						class="iconbtn"
+						class:spin={busy.refresh}
+						onclick={() => run('refresh', refreshCall(car))}
+						aria-label={t('car_refresh')}
+						title={t('car_refresh')}
+					>
+						<HaIcon icon="mdi:refresh" size="1.1rem" />
+					</button>
+				{/if}
+			</div>
+		{/if}
+
+		{#if showChips}
+			<div class="chips">
+				{#if car.locked !== undefined}
+					<span class="chip" class:ok={car.allLocked} class:warn={!car.allLocked}>
+						<HaIcon icon={car.allLocked ? 'mdi:lock' : 'mdi:lock-open-variant'} size="0.85rem" />
+						{car.allLocked ? t('car_locked') : t('car_unlocked')}
+					</span>
+				{/if}
+				<span
+					class="chip"
+					class:ok={car.allClosed}
+					class:bad={!car.allClosed}
+					title={car.allClosed ? undefined : openText}
+				>
+					<HaIcon icon="mdi:car-door" size="0.85rem" />
+					<span class="cut"
+						>{car.allClosed ? t('car_all_closed') : `${t('car_open')}: ${openText}`}</span
+					>
+				</span>
+				{#if car.plugged}
+					<span class="chip ev">
+						<HaIcon icon="mdi:ev-plug-type2" size="0.85rem" />
+						{car.charging ? t('car_charging_now') : t('car_plugged')}
+					</span>
+				{/if}
+				{#if zoneName}
+					<span class="chip">
+						<HaIcon icon={car.zone === 'home' ? 'mdi:home' : 'mdi:road-variant'} size="0.85rem" />
+						{zoneName}
+					</span>
+				{/if}
+				{#if car.parkBrake}
+					<span class="chip">
+						<HaIcon icon="mdi:car-brake-parking" size="0.85rem" />{t('car_park_brake')}
+					</span>
+				{/if}
+				{#if car.outside !== undefined}
+					<span class="chip">
+						<HaIcon icon="mdi:thermometer" size="0.85rem" />{t('car_outside')}
+						{fmt(car.outside)} °C
+					</span>
+				{/if}
+				{#if car.lowTire !== 'ok'}
+					<span
+						class="chip"
+						class:warn={car.lowTire === 'low'}
+						class:bad={car.lowTire === 'flat'}
+					>
+						<HaIcon icon="mdi:car-tire-alert" size="0.85rem" />{t('car_low_tire')}
+					</span>
+				{/if}
+				{#if car.connected === false}
+					<span class="chip warn">
+						<HaIcon icon="mdi:cloud-off-outline" size="0.85rem" />{t('car_offline')}
+					</span>
+				{/if}
+			</div>
+		{/if}
+
+		<div class="layout">
+			<!-- LEFT COLUMN -->
+			<div class="left">
+				<div class="hero-stage" style:--hero-glow={heroGlow}>
+					{#if car.driving}
+						<div class="hero-badge-tl">
+							<HaIcon icon="mdi:steering" size="0.85rem" style="color: var(--car-warn)" />
+							<span>
+								{t('car_driving')}{car.speed !== undefined ? ` · ${fmt(car.speed)} km/h` : ''}
+							</span>
+						</div>
+					{:else if car.locked !== undefined || zoneName}
+						<div class="hero-badge-tl">
+							<HaIcon
+								icon={car.allLocked ? 'mdi:lock' : 'mdi:lock-open-variant'}
+								size="0.85rem"
+								style="color: {car.allLocked ? 'var(--car-ok)' : 'var(--car-warn)'}"
+							/>
+							<span>
+								{[
+									car.locked !== undefined
+										? car.allLocked
+											? t('car_locked')
+											: t('car_unlocked')
+										: '',
+									zoneName ?? ''
+								]
+									.filter(Boolean)
+									.join(' · ')}
+							</span>
+						</div>
+					{/if}
+
+					{#if car.plugged}
+						<div class="plug-beacon">
+							<HaIcon icon="mdi:ev-plug-type2" size="0.85rem" />
+							<span>
+								{car.charging && car.chargePower !== undefined
+									? `${fmt(car.chargePower, 2)} kW ${car.dc ? 'DC' : 'AC'}`
+									: t('car_plugged')}
+							</span>
+						</div>
+					{/if}
+
+					<div class="carwrap">
+						<CarImage src={config?.image} charging={false} alt={car.name} />
+					</div>
+				</div>
+
+				<!-- ENERGY CARD -->
+				<div class="energy-card">
+					{#if car.totalRange !== undefined}
+						<div class="range-header">
+							<div>
+								<div class="range-label">{t('car_total_range')}</div>
+								<div class="range-value">
+									<span class="num">{fmt(car.totalRange)}</span>
+									<span class="unit">km</span>
+								</div>
+							</div>
+							{#if car.electricRange !== undefined || car.fuelRange !== undefined || car.fullChargeRange !== undefined}
+								<div class="range-split-mini">
+									{#if car.electricRange !== undefined || car.fuelRange !== undefined}
+										<div class="split-inline">
+											{#if car.electricRange !== undefined}
+												<HaIcon
+													icon="mdi:lightning-bolt"
+													size="0.8rem"
+													style="color: var(--car-ev)"
+												/>
+												<strong>{fmt(car.electricRange)} km</strong>
+											{/if}
+											{#if car.electricRange !== undefined && car.fuelRange !== undefined}
+												<span> · </span>
+											{/if}
+											{#if car.fuelRange !== undefined}
+												<HaIcon
+													icon="mdi:gas-station"
+													size="0.8rem"
+													style="color: var(--car-fuel)"
+												/>
+												<strong>{fmt(car.fuelRange)} km</strong>
+											{/if}
+										</div>
+									{/if}
+									{#if car.fullChargeRange !== undefined}
+										<div>
+											{t('car_full_range')} <strong>{fmt(car.fullChargeRange)} km</strong>
+										</div>
+									{/if}
+								</div>
+							{/if}
+						</div>
+					{/if}
+
+					{#if car.battery !== undefined}
+						<div class="gauge">
+							<div class="gauge-icon ev">
+								<HaIcon icon="mdi:battery-charging-50" size="0.95rem" />
+							</div>
+							<div>
+								<div class="gauge-top">
+									<span>{t('car_battery')} <b>{fmt(car.battery)} %</b></span>
+									{#if car.electricRange !== undefined}
+										<span>{fmt(car.electricRange)} km {t('car_electric')}</span>
+									{/if}
+								</div>
+								<div class="bar">
+									<i class="ev" style:width="{Math.min(100, car.battery)}%"></i>
+								</div>
+							</div>
+						</div>
+					{/if}
+
+					{#if car.fuelPercent !== undefined || car.fuelLiters !== undefined}
+						<div class="gauge">
+							<div class="gauge-icon fuel">
+								<HaIcon icon="mdi:gas-station" size="0.95rem" />
+							</div>
+							<div>
+								<div class="gauge-top">
+									<span>
+										{t('car_fuel')}
+										{#if car.fuelPercent !== undefined}<b>{fmt(car.fuelPercent)} %</b>{/if}
+										{#if car.fuelLiters !== undefined}· {fmt(car.fuelLiters, 1)} L{/if}
+									</span>
+									{#if car.fuelRange !== undefined}<span>{fmt(car.fuelRange)} km</span>{/if}
+								</div>
+								{#if car.fuelPercent !== undefined}
+									<div class="bar">
+										<i class="fuel" style:width="{Math.min(100, car.fuelPercent)}%"></i>
+									</div>
+								{/if}
+							</div>
+						</div>
+					{/if}
+
+					{#if car.plugged}
+						<div class="charge-banner">
+							<HaIcon icon="mdi:lightning-bolt" size="1.25rem" style="color: var(--car-ev)" />
+							<div>
+								{#if car.charging}
+									<div>
+										<b>{t('car_charging_label')} {fmt(car.chargePower, 2)} kW</b>
+										<span class="dim">
+											{[
+												car.chargeCurrent !== undefined ? `${fmt(car.chargeCurrent, 1)} A` : '',
+												car.chargeVoltage !== undefined ? `${fmt(car.chargeVoltage)} V` : ''
+											]
+												.filter(Boolean)
+												.map((part) => ` · ${part}`)
+												.join('')}
+										</span>
+									</div>
+									<div class="sub">
+										{[
+											doneAt !== undefined
+												? `${t('car_full_at')} ${clock(doneAt)}` +
+													(car.timeToFull !== undefined
+														? ` (${t('car_in')} ${duration(car.timeToFull)})`
+														: '')
+												: '',
+											car.fullChargeRange !== undefined
+												? `${t('car_full_range')} ${fmt(car.fullChargeRange)} km`
+												: ''
+										]
+											.filter(Boolean)
+											.join(' · ')}
+									</div>
+								{:else}
+									<div><b>{t('car_plugged')}</b></div>
+									<div class="sub">
+										{#if car.scheduledCharging && car.scheduleStart}
+											{t('car_scheduled')} {car.scheduleStart} – {car.scheduleEnd ?? ''}
+										{:else}
+											{t('car_ready_to_charge')}
+										{/if}
+									</div>
+								{/if}
+							</div>
+						</div>
+					{/if}
+				</div>
+
+				<!-- DRIVING LOCK OR QUICK ACTIONS -->
+				{#if locked}
+					<div class="driving-banner">
+						<HaIcon icon="mdi:steering" size="1.5rem" style="color: var(--car-warn)" />
+						<div>
+							<b>
+								{t('car_driving')}{car.speed !== undefined ? ` · ${fmt(car.speed)} km/h` : ''}
+							</b>
+							<div class="sub">{t('car_driving_hint')}</div>
+						</div>
+					</div>
+				{:else}
+					<div class="actions-dock">
+						{#each CAR_ACTIONS as key (key)}
+							{@const action = actions[key]}
+							{#if action}
+								{@const look = actionLook(key)}
+								<button
+									class="quick-btn"
+									class:on={action.active && !look.heat}
+									class:heat-on={action.active && look.heat}
+									class:confirm={pending === key}
+									class:busy={busy[key]}
+									onclick={() => tapAction(key)}
+								>
+									<HaIcon icon={look.icon} size="1.2rem" />
+									<span>{pending === key ? t('car_sure') : t(look.label)}</span>
+								</button>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+			</div>
+
+			<!-- RIGHT 3x2 BENTO GRID -->
+			<div class="bento">
+				<!-- 1. CLIMATE & CABIN -->
+				<section class="panel">
+					<div class="panel-head">
+						<HaIcon icon="mdi:air-conditioner" size="0.95rem" style="color: var(--car-ev)" />
+						<h2>{t('car_climate_panel')}</h2>
+						{#if car.ids.climate}
+							<button
+								class="pill-btn"
+								onclick={() => openMoreInfo('climate')}
+								aria-label={t('car_climate_dialog')}
+								title={t('car_climate_dialog')}
+							>
+								<HaIcon icon="mdi:tune-variant" size="0.8rem" /> HA
+							</button>
+						{/if}
+					</div>
+					<div class="panel-body">
+						{#if car.inside !== undefined || car.outside !== undefined || (car.ids.climate && car.climateOn !== undefined)}
+							<div class="climate-hero">
+								<div class="cabin-metrics">
+									{#if car.inside !== undefined}
+										<div class="metric-big">
+											<div class="val">{fmt(car.inside, 1)}°</div>
+											<div class="lbl">
+												{t('car_inside')}{car.cabinHumidity !== undefined
+													? ` · ${fmt(car.cabinHumidity)} %`
+													: ''}
+											</div>
+										</div>
+									{/if}
+									{#if car.outside !== undefined}
+										<div class="metric-big">
+											<div class="val dim">{fmt(car.outside, 1)}°</div>
+											<div class="lbl">{t('car_outside')}</div>
+										</div>
+									{/if}
+								</div>
+
+								{#if car.ids.climate && car.climateOn !== undefined}
+									<div
+										class="thermostat"
+										class:active={car.climateOn}
+										class:busy={busy.climate || busy['climate-temp']}
+									>
+										<button
+											class="t-step"
+											disabled={locked}
+											aria-label="-"
+											onclick={() => stepTemp(-1)}>−</button
+										>
+										<button
+											class="t-target"
+											disabled={locked}
+											onclick={() => tapAction('climate')}
+											title={t('car_preconditioning')}
+										>
+											<div class="deg">{fmt(displayTargetTemp, 1)}°</div>
+											<div class="mode">
+												{car.climateOn ? t('car_auto') : t('car_off')}
+											</div>
+										</button>
+										<button
+											class="t-step"
+											disabled={locked}
+											aria-label="+"
+											onclick={() => stepTemp(1)}>+</button
+										>
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						{#if hasSeats}
+							<div class="seat-matrix">
+								{#if car.seatHeatDriver || car.seatVentDriver}
+									<div class="seat-card">
+										<div class="seat-title">{t('car_driver')}</div>
+										{@render seatMini(car.seatHeatDriver, 'heat', t('car_seat_driver'))}
+										{@render seatMini(car.seatVentDriver, 'vent', t('car_seat_vent'))}
+									</div>
+								{/if}
+								{#if car.seatHeatPassenger || car.seatVentPassenger}
+									<div class="seat-card">
+										<div class="seat-title">{t('car_passenger')}</div>
+										{@render seatMini(car.seatHeatPassenger, 'heat', t('car_seat_passenger'))}
+										{@render seatMini(car.seatVentPassenger, 'vent', t('car_seat_vent'))}
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						{@render toggleRow(
+							t('car_steering_heat'),
+							'steering_wheel_heat',
+							car.switches.steering_wheel_heat,
+							true
+						)}
+						{@render toggleRow(t('car_defrost'), 'defrost', car.switches.defrost, true)}
+						{@render toggleRow(
+							t('car_parking_comfort'),
+							'parking_comfort',
+							car.switches.parking_comfort
+						)}
+						{@render toggleRow(t('car_g_clean'), 'g_clean', car.switches.g_clean)}
+						{@render row(
+							t('car_scheduled_trip'),
+							scheduledTripText,
+							undefined,
+							car.scheduledTripWeekly || car.scheduledTripOneOff ? 'ev' : 'dim'
+						)}
+					</div>
+				</section>
+
+				<!-- 2. BODY, WINDOWS & TIRES -->
+				<section class="panel">
+					<div class="panel-head">
+						<HaIcon icon="mdi:car-door-lock" size="0.95rem" style="color: var(--car-ev)" />
+						<h2>{t('car_body')}</h2>
+					</div>
+					<div class="panel-body">
+						<div class="topview-stage">
+							<div class="tire-col">
+								{@render tirePill('fl')}
+								{@render tirePill('rl')}
+							</div>
+							<div class="top">
+								<CarTopView open={parts} alt={body.text} src={config?.top_image} />
+							</div>
+							<div class="tire-col right">
+								{@render tirePill('fr')}
+								{@render tirePill('rr')}
+							</div>
+						</div>
+
+						<div class="body-status {body.level}" title={body.text}>
+							<HaIcon icon={BODY_ICONS[body.level]} size="0.95rem" />
+							<span>{body.text}</span>
+						</div>
+
+						{@render coverRow(t('car_windows'), 'all_windows', car.windows)}
+						{@render coverRow(t('car_sunroof_label'), 'sunroof', car.sunroof)}
+						{@render coverRow(t('car_sunshade'), 'sunshade', car.sunshade)}
+					</div>
+				</section>
+
+				<!-- 3. CHARGING & BATTERY -->
+				<section class="panel">
+					<div class="panel-head">
+						<HaIcon icon="mdi:ev-station" size="0.95rem" style="color: var(--car-ev)" />
+						<h2>{t('car_charging_panel')}</h2>
+					</div>
+					<div class="panel-body">
+						{#if connectionText}
+							<div class="kv">
+								<span class="k">{t('car_status')}</span>
+								<span class="v" class:ev={car.plugged}>
+									{[
+										connectionText,
+										car.charging && car.chargePower !== undefined
+											? `${fmt(car.chargePower, 2)} kW`
+											: ''
+									]
+										.filter(Boolean)
+										.join(' · ')}
+								</span>
+							</div>
+						{/if}
+
+						{@render row(
+							t('car_to_full'),
+							car.charging && car.timeToFull !== undefined
+								? `${duration(car.timeToFull)}${doneAt !== undefined ? ` · ${clock(doneAt)}` : ''}`
+								: undefined
+						)}
+						{@render toggleRow(t('car_charging'), 'charging', car.switches.charging)}
+						{@render toggleRow(
+							t('car_scheduled_charging'),
+							'scheduled_charging',
+							car.switches.scheduled_charging
+						)}
+
+						{#if car.ids.scheduled_charging_start || car.ids.scheduled_charging_end}
+							<div class="kv">
+								<span class="k">{t('car_schedule')}</span>
+								<div class="time-range">
+									{#if car.ids.scheduled_charging_start}
+										<input
+											type="time"
+											class="time-input"
+											value={car.scheduleStart ?? ''}
+											disabled={locked || busy['time-scheduled_charging_start']}
+											aria-label={t('car_schedule_start')}
+											onchange={(e) =>
+												setScheduleTime(
+													'scheduled_charging_start',
+													(e.currentTarget as HTMLInputElement).value
+												)}
+										/>
+									{/if}
+									{#if car.ids.scheduled_charging_start && car.ids.scheduled_charging_end}
+										<span class="dim">–</span>
+									{/if}
+									{#if car.ids.scheduled_charging_end}
+										<input
+											type="time"
+											class="time-input"
+											value={car.scheduleEnd ?? ''}
+											disabled={locked || busy['time-scheduled_charging_end']}
+											aria-label={t('car_schedule_end')}
+											onchange={(e) =>
+												setScheduleTime(
+													'scheduled_charging_end',
+													(e.currentTarget as HTMLInputElement).value
+												)}
+										/>
+									{/if}
+								</div>
+							</div>
+						{/if}
+
+						{@render row(
+							t('car_battery_temp_maint'),
+							car.batteryTempMaintenance !== undefined
+								? car.batteryTempMaintenance
+									? t('car_active')
+									: t('car_standby')
+								: undefined,
+							undefined,
+							car.batteryTempMaintenance ? 'ev' : 'dim'
+						)}
+						{@render row(t('car_hv_telemetry'), hvTelemetryText)}
+					</div>
+				</section>
+
+				<!-- 4. DRIVING & CONSUMPTION -->
+				<section class="panel">
+					<div class="panel-head">
+						<HaIcon icon="mdi:chart-donut" size="0.95rem" style="color: var(--car-ev)" />
+						<h2>{t('car_driving_panel')}</h2>
+					</div>
+					<div class="panel-body">
+						{#if split}
+							<div class="dim small">{t('car_split')}</div>
+							<div class="split-bar">
+								<i class="ev" style:width="{split.share}%"></i>
+								<i class="fuel" style:width="{100 - split.share}%"></i>
+							</div>
+							<div class="split-legend">
+								<span>
+									<HaIcon icon="mdi:lightning-bolt" size="0.8rem" style="color: var(--car-ev)" />
+									{fmt(split.battery, 1)} km ({fmt(split.share)} %)
+								</span>
+								<span>
+									<HaIcon icon="mdi:gas-station" size="0.8rem" style="color: var(--car-fuel)" />
+									{fmt(split.fuel, 1)} km
+								</span>
+							</div>
+						{/if}
+						{@render row(t('car_avg_consumption'), avgConsumptionText || undefined)}
+						{@render row(
+							t('car_last_trip'),
+							[
+								car.tripConsumption !== undefined ? `${fmt(car.tripConsumption, 1)} kWh` : '',
+								car.tripFuelConsumption !== undefined
+									? `${fmt(car.tripFuelConsumption, 1)} L/100`
+									: ''
+							]
+								.filter(Boolean)
+								.join(' · ')
+						)}
+						{@render row(
+							t('car_trips'),
+							car.tripA !== undefined || car.tripB !== undefined
+								? `${[car.tripA, car.tripB]
+										.filter((v) => v !== undefined)
+										.map((v) => fmt(v, 1))
+										.join(' · ')} km`
+								: undefined
+						)}
+						{@render row(
+							t('car_avg_speed'),
+							avgSpeedEffText || undefined,
+							undefined,
+							car.tripInProgress ? 'ev' : undefined
+						)}
+					</div>
+				</section>
+
+				<!-- 5. LOCATION -->
+				<section class="panel">
+					<div class="panel-head">
+						<HaIcon icon="mdi:map-marker" size="0.95rem" style="color: var(--car-ev)" />
+						<h2>{t('car_location')}</h2>
+					</div>
+					<div class="panel-body">
+						{#if car.lat !== undefined && car.lon !== undefined}
+							<button
+								class="map-card"
+								onclick={() => openMoreInfo('location')}
+								aria-label={t('car_open_map')}
+							>
+								<MiniMap lat={car.lat} lon={car.lon} zoom={14} />
+								<span class="map-cta">{t('car_open_map')} ↗</span>
+							</button>
+						{/if}
+						{@render row(
+							t('car_where'),
+							zoneName,
+							car.ids.location ? () => openMoreInfo('location') : undefined
+						)}
+						{@render row(
+							t('car_altitude'),
+							car.altitude !== undefined ? `${fmt(car.altitude)} m` : undefined
+						)}
+					</div>
+				</section>
+
+				<!-- 6. DIAGNOSTICS & SERVICE -->
+				<section class="panel">
+					<div class="panel-head">
+						<HaIcon icon="mdi:wrench-outline" size="0.95rem" style="color: var(--car-ev)" />
+						<h2>{t('car_service_panel')}</h2>
+					</div>
+					<div class="panel-body">
+						{#if car.oilHealth !== undefined || car.battery12v !== undefined}
+							<div class="health-pills">
+								{#if car.oilHealth !== undefined}
+									<div
+										class="health-pill"
+										class:warn={car.oilHealth < 25}
+										class:bad={car.oilHealth < 10}
+									>
+										<div class="top">
+											<span>{t('car_oil')}</span>
+											<b>{fmt(car.oilHealth)} %</b>
+										</div>
+										<div class="mini-bar">
+											<i style:width="{Math.min(100, Math.max(0, car.oilHealth))}%"></i>
+										</div>
+									</div>
+								{/if}
+								{#if car.battery12v !== undefined}
+									<div
+										class="health-pill"
+										class:warn={car.battery12v < 50}
+										class:bad={car.battery12v < 25}
+									>
+										<div class="top">
+											<span>
+												12 V{car.voltage12v !== undefined ? ` · ${fmt(car.voltage12v, 2)} V` : ''}
+											</span>
+											<b>{fmt(car.battery12v)} %</b>
+										</div>
+										<div class="mini-bar">
+											<i style:width="{Math.min(100, Math.max(0, car.battery12v))}%"></i>
+										</div>
+									</div>
+								{/if}
+							</div>
+						{:else if car.voltage12v !== undefined}
+							{@render row(t('car_12v'), `${fmt(car.voltage12v, 2)} V`)}
+						{/if}
+
+						{@render row(
+							t('car_service_due'),
+							[
+								car.daysToService !== undefined
+									? `${t('car_in')} ${fmt(car.daysToService)} ${t('car_days')}`
+									: '',
+								car.distanceToService !== undefined ? `${fmt(car.distanceToService)} km` : ''
+							]
+								.filter(Boolean)
+								.join(' · ')
+						)}
+						{@render row(
+							t('car_engine'),
+							[
+								car.engineOn === undefined
+									? ''
+									: car.engineOn
+										? t('car_engine_on')
+										: t('car_engine_off'),
+								car.engineSpeed !== undefined ? `${fmt(car.engineSpeed)} rpm` : '',
+								car.coolant !== undefined ? `${fmt(car.coolant)} °C` : ''
+							]
+								.filter(Boolean)
+								.join(' · ')
+						)}
+						{@render row(
+							t('car_engine_service'),
+							car.engineHoursToService !== undefined
+								? `${fmt(car.engineHoursToService)} h`
+								: undefined
+						)}
+						{@render row(
+							t('car_seatbelt'),
+							car.driverSeatbelt !== undefined
+								? car.driverSeatbelt
+									? t('car_seatbelt_fastened')
+									: t('car_seatbelt_unfastened')
+								: undefined,
+							undefined,
+							car.driverSeatbelt ? 'ok' : 'dim'
+						)}
+					</div>
+				</section>
+			</div>
+		</div>
+
+		{#if showFooter}
+			<div class="foot">
+				<span>
+					{t('car_source')}{car.reportedAt !== undefined
+						? ` · ${t('car_reported_at')} ${clock(car.reportedAt)}`
+						: ''}
+				</span>
+				<span>{t('car_locked_while_driving')}</span>
+			</div>
+		{/if}
+	{/if}
+</div>
+
+<style>
+	.geely-card-shell {
+		--car-ev: #4cc9ff;
+		--car-ev-soft: rgba(76, 201, 255, 0.16);
+		--car-ev-border: rgba(76, 201, 255, 0.38);
+		--car-fuel: #f5a65b;
+		--car-fuel-soft: rgba(245, 166, 91, 0.16);
+		--car-ok: #5be09d;
+		--car-ok-soft: rgba(91, 224, 157, 0.14);
+		--car-warn: #f5be4f;
+		--car-warn-soft: rgba(245, 190, 79, 0.16);
+		--car-bad: #ff6b6b;
+		--car-bad-soft: rgba(255, 107, 107, 0.16);
+		--car-heat: #ff7e47;
+		--car-heat-soft: rgba(255, 126, 71, 0.22);
+		--car-cool-soft: rgba(76, 201, 255, 0.22);
+		--car-surface: rgba(255, 255, 255, 0.048);
+		--car-surface-hover: rgba(255, 255, 255, 0.085);
+		--car-border: rgba(255, 255, 255, 0.09);
+		--car-border-hi: rgba(255, 255, 255, 0.16);
+		--car-dim: rgba(226, 238, 248, 0.58);
+		--car-muted: rgba(226, 238, 248, 0.4);
+
+		container-type: inline-size;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		padding: 1rem 1.1rem;
+		border-radius: var(--ha-card-border-radius, 18px);
+		background: linear-gradient(160deg, #111b23 0%, #0b1218 100%);
+		border: 1px solid var(--ha-card-border-color, rgba(255, 255, 255, 0.09));
+		color: #f3f7fb;
+		font-family: var(--primary-font-family, system-ui, -apple-system, sans-serif);
+		font-variant-numeric: tabular-nums;
+		position: relative;
+		overflow: hidden;
+	}
+
+	.geely-card-shell *,
+	.geely-card-shell *::before,
+	.geely-card-shell *::after {
+		box-sizing: border-box;
+	}
+
+	.empty-state {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		gap: 0.5rem;
+		padding: 2rem 1rem;
+	}
+
+	.empty-title {
+		font-size: 1rem;
+		font-weight: 600;
+	}
+
+	.empty-hint {
+		font-size: 0.8rem;
+		color: var(--car-dim);
+		max-width: 28rem;
+	}
+
+	.error-toast {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.5rem 0.75rem;
+		margin-bottom: 0.6rem;
+		border-radius: 0.75rem;
+		background: rgba(255, 107, 107, 0.18);
+		border: 1px solid rgba(255, 107, 107, 0.45);
+		color: #ffb8b8;
+		font-size: 0.78rem;
+	}
+
+	button,
+	input {
+		font-family: inherit;
+		color: inherit;
+	}
+
+	button {
+		cursor: pointer;
+		border: none;
+		background: none;
+	}
+
+	button:disabled,
+	input:disabled {
+		cursor: default;
+		opacity: 0.42;
+	}
+
+	.dim {
+		color: var(--car-dim);
+	}
+
+	.small {
+		font-size: 0.72rem;
+	}
+
+	.busy {
+		opacity: 0.6;
+		pointer-events: none;
+	}
+
+	/* ================= HEADER ================= */
+	.head {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		min-width: 0;
+	}
+
+	.car-emblem {
+		width: 2.35rem;
+		height: 2.35rem;
+		border-radius: 0.8rem;
+		display: grid;
+		place-items: center;
+		background: linear-gradient(135deg, rgba(76, 201, 255, 0.2), rgba(76, 201, 255, 0.05));
+		border: 1px solid rgba(76, 201, 255, 0.35);
+		color: var(--car-ev);
+		flex-shrink: 0;
+	}
+
+	.names {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.head h1 {
+		margin: 0;
+		font-size: 1.18rem;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+		line-height: 1.15;
+	}
+
+	.sub {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		color: var(--car-dim);
+		font-size: 0.75rem;
+		margin-top: 0.12rem;
+	}
+
+	.live-dot {
+		width: 0.42rem;
+		height: 0.42rem;
+		border-radius: 50%;
+		background: var(--car-ok);
+		box-shadow: 0 0 8px var(--car-ok);
+		flex-shrink: 0;
+	}
+
+	.live-dot.offline {
+		background: var(--car-warn);
+		box-shadow: 0 0 8px var(--car-warn);
+	}
+
+	.iconbtn {
+		width: 2.1rem;
+		height: 2.1rem;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--car-surface);
+		border: 1px solid var(--car-border);
+		padding: 0;
+		transition:
+			background 140ms ease,
+			border-color 140ms ease;
+	}
+
+	.iconbtn:hover {
+		background: var(--car-surface-hover);
+		border-color: var(--car-border-hi);
+	}
+
+	.iconbtn.spin :global(ha-icon) {
+		animation: spin 0.9s linear infinite;
+	}
+
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	/* ================= STATUS CHIPS ================= */
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.38rem;
+		margin-top: 0.55rem;
+		flex-shrink: 0;
+	}
+
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.32rem;
+		font-size: 0.72rem;
+		font-weight: 500;
+		padding: 0.24rem 0.62rem;
+		border-radius: 99px;
+		background: var(--car-surface);
+		border: 1px solid var(--car-border);
+		color: rgba(243, 247, 251, 0.92);
+		white-space: nowrap;
+		max-width: 100%;
+	}
+
+	.chip .cut {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.chip.ok {
+		border-color: rgba(91, 224, 157, 0.28);
+		background: rgba(91, 224, 157, 0.08);
+	}
+	.chip.ok :global(ha-icon) {
+		color: var(--car-ok);
+	}
+
+	.chip.ev {
+		border-color: rgba(76, 201, 255, 0.34);
+		background: rgba(76, 201, 255, 0.1);
+	}
+	.chip.ev :global(ha-icon) {
+		color: var(--car-ev);
+	}
+
+	.chip.warn {
+		border-color: rgba(245, 190, 79, 0.36);
+		background: rgba(245, 190, 79, 0.11);
+	}
+	.chip.warn :global(ha-icon) {
+		color: var(--car-warn);
+	}
+
+	.chip.bad {
+		border-color: rgba(255, 107, 107, 0.45);
+		background: rgba(255, 107, 107, 0.14);
+	}
+	.chip.bad :global(ha-icon) {
+		color: var(--car-bad);
+	}
+
+	/* ================= MAIN TWO-COLUMN LAYOUT ================= */
+	.layout {
+		position: relative;
+		display: grid;
+		grid-template-columns: clamp(19rem, 32%, 25.5rem) 1fr;
+		gap: 0.85rem;
+		margin-top: 0.65rem;
+	}
+
+	/* ================= LEFT HERO COLUMN ================= */
+	.left {
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		min-height: 0;
+	}
+
+	.hero-stage {
+		position: relative;
+		flex: 1 1 10rem;
+		min-height: 8.5rem;
+		max-height: 13.5rem;
+		border-radius: 1.1rem;
+		background:
+			radial-gradient(
+				ellipse 75% 58% at 50% 68%,
+				var(--hero-glow, rgba(76, 201, 255, 0.2)),
+				transparent 72%
+			),
+			linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.015) 100%);
+		border: 1px solid var(--car-border);
+		overflow: hidden;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0.5rem 0.75rem;
+	}
+
+	.hero-stage::after {
+		content: '';
+		position: absolute;
+		bottom: 0.65rem;
+		left: 16%;
+		right: 16%;
+		height: 0.85rem;
+		background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.6), transparent 72%);
+		pointer-events: none;
+	}
+
+	.carwrap {
+		position: relative;
+		z-index: 1;
+		width: 100%;
+		height: 100%;
+	}
+
+	.hero-badge-tl {
+		position: absolute;
+		top: 0.6rem;
+		left: 0.6rem;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.22rem 0.55rem;
+		border-radius: 99px;
+		font-size: 0.68rem;
+		font-weight: 600;
+		background: rgba(10, 18, 26, 0.72);
+		backdrop-filter: blur(8px);
+		border: 1px solid var(--car-border-hi);
+	}
+
+	.plug-beacon {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.6rem;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.22rem 0.55rem;
+		border-radius: 99px;
+		font-size: 0.68rem;
+		font-weight: 600;
+		color: var(--car-ev);
+		background: rgba(10, 28, 40, 0.85);
+		border: 1px solid var(--car-ev-border);
+		box-shadow: 0 0 14px rgba(76, 201, 255, 0.32);
+		animation: pulseGlow 2.4s ease-in-out infinite;
+	}
+
+	@keyframes pulseGlow {
+		50% {
+			box-shadow: 0 0 5px rgba(76, 201, 255, 0.14);
+		}
+	}
+
+	/* Energy Card */
+	.energy-card {
+		background: var(--car-surface);
+		border: 1px solid var(--car-border);
+		border-radius: 1.1rem;
+		padding: 0.7rem 0.85rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.55rem;
+		flex-shrink: 0;
+	}
+
+	.range-header {
+		display: flex;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 0.6rem;
+	}
+
+	.range-label {
+		font-size: 0.68rem;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--car-dim);
+		font-weight: 600;
+	}
+
+	.range-value {
+		display: flex;
+		align-items: baseline;
+		gap: 0.3rem;
+		margin-top: 0.1rem;
+	}
+
+	.range-value .num {
+		font-size: 2.1rem;
+		font-weight: 300;
+		letter-spacing: -0.03em;
+		line-height: 1;
+	}
+
+	.range-value .unit {
+		font-size: 0.8rem;
+		color: var(--car-dim);
+	}
+
+	.range-split-mini {
+		text-align: right;
+		font-size: 0.72rem;
+		color: var(--car-dim);
+		line-height: 1.45;
+	}
+
+	.split-inline {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.2rem;
+	}
+
+	.range-split-mini strong {
+		color: #f3f7fb;
+		font-weight: 600;
+	}
+
+	.gauge {
+		display: grid;
+		grid-template-columns: 1.5rem 1fr;
+		align-items: center;
+		gap: 0.55rem;
+	}
+
+	.gauge-icon {
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 0.45rem;
+		display: grid;
+		place-items: center;
+	}
+
+	.gauge-icon.ev {
+		background: var(--car-ev-soft);
+		color: var(--car-ev);
+	}
+
+	.gauge-icon.fuel {
+		background: var(--car-fuel-soft);
+		color: var(--car-fuel);
+	}
+
+	.gauge-top {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.4rem;
+		font-size: 0.75rem;
+		color: var(--car-dim);
+		margin-bottom: 0.25rem;
+	}
+
+	.gauge-top b {
+		color: #f3f7fb;
+		font-weight: 600;
+	}
+
+	.bar {
+		height: 0.44rem;
+		border-radius: 99px;
+		background: rgba(255, 255, 255, 0.08);
+		overflow: hidden;
+	}
+
+	.bar > i {
+		display: block;
+		height: 100%;
+		border-radius: 99px;
+		transition: width 320ms ease;
+	}
+
+	.bar > i.ev {
+		background: linear-gradient(90deg, #2b9cff, #63dbff);
+		box-shadow: 0 0 10px rgba(76, 201, 255, 0.35);
+	}
+
+	.bar > i.fuel {
+		background: linear-gradient(90deg, #e08338, #f7bd72);
+	}
+
+	.charge-banner {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.55rem 0.68rem;
+		border-radius: 0.8rem;
+		background: linear-gradient(95deg, rgba(76, 201, 255, 0.16), rgba(76, 201, 255, 0.04));
+		border: 1px solid rgba(76, 201, 255, 0.3);
+		font-size: 0.75rem;
+	}
+
+	.charge-banner .sub {
+		color: var(--car-dim);
+		font-size: 0.69rem;
+		margin-top: 0.12rem;
+	}
+
+	.driving-banner {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.85rem 0.9rem;
+		border-radius: 1.1rem;
+		background: linear-gradient(135deg, rgba(245, 190, 79, 0.18), rgba(245, 190, 79, 0.06));
+		border: 1px solid rgba(245, 190, 79, 0.45);
+		margin-top: auto;
+		font-size: 0.85rem;
+	}
+
+	.driving-banner .sub {
+		color: var(--car-dim);
+		font-size: 0.75rem;
+		margin-top: 0.12rem;
+	}
+
+	/* Quick Actions Dock */
+	.actions-dock {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.42rem;
+		margin-top: auto;
+		flex-shrink: 0;
+	}
+
+	.quick-btn {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.3rem;
+		padding: 0.6rem 0.2rem;
+		border-radius: 0.88rem;
+		background: var(--car-surface);
+		border: 1px solid var(--car-border);
+		font-size: 0.69rem;
+		font-weight: 500;
+		color: rgba(243, 247, 251, 0.88);
+		transition:
+			background 140ms ease,
+			border-color 140ms ease;
+		min-width: 0;
+	}
+
+	.quick-btn span {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.quick-btn:hover {
+		background: var(--car-surface-hover);
+		border-color: var(--car-border-hi);
+	}
+
+	.quick-btn.on {
+		background: linear-gradient(160deg, rgba(76, 201, 255, 0.22), rgba(76, 201, 255, 0.08));
+		border-color: var(--car-ev-border);
+		color: #fff;
+		box-shadow: 0 4px 16px rgba(76, 201, 255, 0.14);
+	}
+
+	.quick-btn.on :global(ha-icon) {
+		color: var(--car-ev);
+	}
+
+	.quick-btn.heat-on {
+		background: linear-gradient(160deg, rgba(255, 126, 71, 0.24), rgba(255, 126, 71, 0.08));
+		border-color: rgba(255, 126, 71, 0.45);
+		color: #fff;
+	}
+
+	.quick-btn.heat-on :global(ha-icon) {
+		color: var(--car-heat);
+	}
+
+	.quick-btn.confirm {
+		background: rgba(245, 190, 79, 0.26);
+		border-color: var(--car-warn);
+		color: #fff;
+		font-weight: 650;
+	}
+
+	/* ================= RIGHT 3x2 BENTO GRID ================= */
+	.bento {
+		min-height: 0;
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-rows: auto auto;
+		gap: 0.6rem;
+	}
+
+	.panel {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		background: var(--car-surface);
+		border: 1px solid var(--car-border);
+		border-radius: 1.1rem;
+		padding: 0.68rem 0.8rem;
+		overflow: hidden;
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+	}
+
+	.panel-head {
+		display: flex;
+		align-items: center;
+		gap: 0.38rem;
+		margin-bottom: 0.5rem;
+		flex-shrink: 0;
+	}
+
+	.panel-head h2 {
+		font-size: 0.68rem;
+		font-weight: 650;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--car-dim);
+		margin: 0;
+	}
+
+	.pill-btn {
+		margin-left: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.18rem 0.55rem;
+		border-radius: 99px;
+		font-size: 0.65rem;
+		font-weight: 600;
+		color: var(--car-ev);
+		background: rgba(76, 201, 255, 0.1);
+		border: 1px solid rgba(76, 201, 255, 0.26);
+		white-space: nowrap;
+		transition: background 140ms ease;
+	}
+
+	.pill-btn:hover {
+		background: rgba(76, 201, 255, 0.2);
+	}
+
+	.panel-body {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	/* Key-Value Rows */
+	.kv {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.28rem 0;
+		font-size: 0.75rem;
+		border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+		flex-shrink: 0;
+	}
+
+	.kv:last-child {
+		border-bottom: 0;
+	}
+
+	.kv .k,
+	.kv .k-link {
+		color: var(--car-dim);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		font-size: inherit;
+		padding: 0;
+		text-align: left;
+	}
+
+	.kv .k-link:hover {
+		color: #f3f7fb;
+	}
+
+	.kv.text .k {
+		flex-shrink: 0;
+	}
+
+	.kv .v {
+		text-align: right;
+		font-weight: 500;
+	}
+
+	.kv .v.ev {
+		color: var(--car-ev);
+	}
+
+	.kv .v.ok {
+		color: var(--car-ok);
+	}
+
+	.kv .v.warn {
+		color: var(--car-warn);
+	}
+
+	.kv .v.dim {
+		color: var(--car-dim);
+	}
+
+	.link {
+		padding: 0;
+		font-size: inherit;
+		text-decoration: underline dotted rgba(255, 255, 255, 0.4);
+		text-underline-offset: 3px;
+	}
+
+	/* Toggle Switch */
+	.toggle {
+		position: relative;
+		flex-shrink: 0;
+		width: 2.1rem;
+		height: 1.18rem;
+		padding: 0;
+		border-radius: 99px;
+		background: rgba(255, 255, 255, 0.16);
+		transition: background 160ms ease;
+	}
+
+	.toggle::after {
+		content: '';
+		position: absolute;
+		top: 2px;
+		left: 2px;
+		width: 0.92rem;
+		height: 0.92rem;
+		border-radius: 50%;
+		background: #fff;
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+		transition: left 160ms ease;
+	}
+
+	.toggle.on {
+		background: var(--car-ev);
+	}
+
+	.toggle.heat.on {
+		background: var(--car-heat);
+	}
+
+	.toggle.on::after {
+		left: calc(100% - 0.92rem - 2px);
+	}
+
+	/* ================= PANEL 1: CLIMATE ================= */
+	.climate-hero {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.45rem 0.6rem;
+		border-radius: 0.8rem;
+		background: rgba(0, 0, 0, 0.2);
+		border: 1px solid rgba(255, 255, 255, 0.06);
+		margin-bottom: 0.45rem;
+		flex-shrink: 0;
+	}
+
+	.cabin-metrics {
+		display: flex;
+		align-items: baseline;
+		gap: 0.7rem;
+		min-width: 0;
+	}
+
+	.metric-big .val {
+		font-size: 1.25rem;
+		font-weight: 400;
+		line-height: 1.05;
+	}
+
+	.metric-big .lbl {
+		font-size: 0.65rem;
+		color: var(--car-dim);
+		margin-top: 0.12rem;
+		white-space: nowrap;
+	}
+
+	.thermostat {
+		display: flex;
+		align-items: center;
+		gap: 0.28rem;
+		background: rgba(255, 255, 255, 0.06);
+		border: 1px solid var(--car-border);
+		border-radius: 0.72rem;
+		padding: 0.22rem 0.28rem;
+	}
+
+	.thermostat.active {
+		background: rgba(76, 201, 255, 0.14);
+		border-color: var(--car-ev-border);
+	}
+
+	.t-step {
+		width: 1.45rem;
+		height: 1.45rem;
+		border-radius: 0.45rem;
+		display: grid;
+		place-items: center;
+		background: rgba(255, 255, 255, 0.08);
+		font-size: 0.92rem;
+		font-weight: 600;
+		transition: background 120ms ease;
+	}
+
+	.t-step:hover:not(:disabled) {
+		background: rgba(255, 255, 255, 0.16);
+	}
+
+	.t-target {
+		min-width: 2.85rem;
+		text-align: center;
+		padding: 0 0.1rem;
+	}
+
+	.t-target .deg {
+		font-size: 0.85rem;
+		font-weight: 650;
+		line-height: 1.1;
+	}
+
+	.t-target .mode {
+		font-size: 0.58rem;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--car-dim);
+	}
+
+	.thermostat.active .t-target .mode {
+		color: var(--car-ev);
+	}
+
+	/* Seat Matrix */
+	.seat-matrix {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.38rem;
+		margin-bottom: 0.38rem;
+		flex-shrink: 0;
+	}
+
+	.seat-card {
+		background: rgba(0, 0, 0, 0.18);
+		border: 1px solid rgba(255, 255, 255, 0.06);
+		border-radius: 0.68rem;
+		padding: 0.38rem 0.42rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.seat-title {
+		font-size: 0.65rem;
+		font-weight: 600;
+		color: var(--car-dim);
+	}
+
+	.seat-ctrl {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.seat-ctrl.heat :global(ha-icon) {
+		color: var(--car-heat);
+	}
+
+	.seat-ctrl.vent :global(ha-icon) {
+		color: var(--car-ev);
+	}
+
+	.seg-mini {
+		flex: 1;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		background: rgba(0, 0, 0, 0.28);
+		border-radius: 0.42rem;
+		padding: 2px;
+		gap: 1px;
+	}
+
+	.seg-mini button {
+		font-size: 0.62rem;
+		font-weight: 600;
+		padding: 0.12rem 0;
+		border-radius: 0.32rem;
+		color: var(--car-dim);
+		transition: all 120ms ease;
+	}
+
+	.seg-mini button.sel {
+		background: rgba(255, 255, 255, 0.16);
+		color: #fff;
+	}
+
+	.seat-ctrl.heat .seg-mini button.sel.lvl {
+		background: var(--car-heat-soft);
+		color: #ffb18d;
+		box-shadow: inset 0 0 0 1px rgba(255, 126, 71, 0.45);
+	}
+
+	.seat-ctrl.vent .seg-mini button.sel.lvl {
+		background: var(--car-cool-soft);
+		color: #9ce3ff;
+		box-shadow: inset 0 0 0 1px rgba(76, 201, 255, 0.45);
+	}
+
+	/* ================= PANEL 2: BODY & TIRES ================= */
+	.topview-stage {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
+		gap: 0.4rem;
+		padding: 0.1rem 0 0.55rem;
+		flex-shrink: 0;
+	}
+
+	.top {
+		height: 7.7rem;
+	}
+
+	.tire-col {
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		gap: 0.85rem;
+		position: relative;
+		z-index: 1;
+	}
+
+	.tire-col.right {
+		text-align: right;
+	}
+
+	.tire-pill {
+		background: rgba(0, 0, 0, 0.22);
+		border: 1px solid rgba(255, 255, 255, 0.07);
+		border-radius: 0.62rem;
+		padding: 0.3rem 0.45rem;
+		font-size: 0.68rem;
+		white-space: nowrap;
+	}
+
+	.tire-pill.empty {
+		visibility: hidden;
+	}
+
+	.tire-pill.warn {
+		border-color: rgba(245, 190, 79, 0.45);
+		background: var(--car-warn-soft);
+	}
+
+	.tire-pill.bad {
+		border-color: rgba(255, 107, 107, 0.5);
+		background: var(--car-bad-soft);
+	}
+
+	.tire-pill .p {
+		font-size: 0.82rem;
+		font-weight: 650;
+		color: #f3f7fb;
+	}
+
+	.tire-pill .p .u {
+		font-size: 0.62rem;
+		font-weight: 400;
+		color: var(--car-dim);
+	}
+
+	.tire-pill.warn .p {
+		color: var(--car-warn);
+	}
+
+	.tire-pill.bad .p {
+		color: var(--car-bad);
+	}
+
+	.tire-pill .meta {
+		font-size: 0.62rem;
+		color: var(--car-dim);
+		margin-top: 1px;
+	}
+
+	.body-status {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-size: 0.72rem;
+		font-weight: 500;
+		padding: 0.32rem 0.5rem;
+		border-radius: 0.56rem;
+		margin-bottom: 0.3rem;
+		flex-shrink: 0;
+	}
+
+	.body-status span {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+	}
+
+	.body-status.ok {
+		background: var(--car-ok-soft);
+		color: var(--car-ok);
+	}
+
+	.body-status.warn {
+		background: var(--car-warn-soft);
+		color: var(--car-warn);
+	}
+
+	.body-status.bad {
+		background: var(--car-bad-soft);
+		color: var(--car-bad);
+	}
+
+	.cover-ctrl {
+		display: inline-flex;
+		background: rgba(0, 0, 0, 0.28);
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 0.5rem;
+		padding: 2px;
+		gap: 2px;
+		flex-shrink: 0;
+	}
+
+	.cover-ctrl button {
+		font-size: 0.66rem;
+		font-weight: 500;
+		padding: 0.14rem 0.5rem;
+		border-radius: 0.38rem;
+		color: var(--car-dim);
+		transition: all 130ms ease;
+	}
+
+	.cover-ctrl button.sel {
+		background: rgba(255, 255, 255, 0.16);
+		color: #fff;
+	}
+
+	.cover-ctrl button.sel.open {
+		background: rgba(245, 190, 79, 0.24);
+		color: #ffd67a;
+	}
+
+	/* ================= PANEL 3: CHARGING ================= */
+	.time-range {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		flex-shrink: 0;
+	}
+
+	.time-input {
+		background: rgba(0, 0, 0, 0.32);
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		border-radius: 0.45rem;
+		padding: 0.14rem 0.3rem;
+		font-size: 0.72rem;
+		font-weight: 600;
+		color: #fff;
+		width: 4.5rem;
+		text-align: center;
+		color-scheme: dark;
+	}
+
+	.time-input:focus {
+		outline: none;
+		border-color: var(--car-ev);
+	}
+
+	/* ================= PANEL 4: DRIVING ================= */
+	.split-bar {
+		display: flex;
+		height: 0.5rem;
+		border-radius: 99px;
+		overflow: hidden;
+		background: rgba(255, 255, 255, 0.08);
+		margin: 0.25rem 0 0.3rem;
+		flex-shrink: 0;
+	}
+
+	.split-bar i {
+		display: block;
+		height: 100%;
+	}
+
+	.split-bar .ev {
+		background: linear-gradient(90deg, #2b9cff, #63dbff);
+	}
+
+	.split-bar .fuel {
+		background: linear-gradient(90deg, #e08338, #f7bd72);
+	}
+
+	.split-legend {
+		display: flex;
+		justify-content: space-between;
+		font-size: 0.7rem;
+		color: var(--car-dim);
+		margin-bottom: 0.35rem;
+		flex-shrink: 0;
+	}
+
+	.split-legend span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.2rem;
+	}
+
+	/* ================= PANEL 5: LOCATION ================= */
+	.map-card {
+		position: relative;
+		display: block;
+		width: 100%;
+		height: 6.5rem;
+		margin-bottom: 0.38rem;
+		padding: 0;
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 0.8rem;
+		overflow: hidden;
+		background: linear-gradient(150deg, #1b313a 0%, #11222b 100%);
+	}
+
+	.map-cta {
+		position: absolute;
+		right: 0.45rem;
+		bottom: 0.45rem;
+		z-index: 2;
+		font-size: 0.65rem;
+		font-weight: 600;
+		padding: 0.18rem 0.5rem;
+		border-radius: 99px;
+		background: rgba(10, 18, 26, 0.78);
+		backdrop-filter: blur(6px);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		color: #fff;
+	}
+
+	/* ================= PANEL 6: SERVICE ================= */
+	.health-pills {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.38rem;
+		margin-bottom: 0.38rem;
+		flex-shrink: 0;
+	}
+
+	.health-pill {
+		background: rgba(0, 0, 0, 0.2);
+		border: 1px solid rgba(255, 255, 255, 0.06);
+		border-radius: 0.62rem;
+		padding: 0.38rem 0.5rem;
+	}
+
+	.health-pill .top {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.3rem;
+		font-size: 0.65rem;
+		color: var(--car-dim);
+		margin-bottom: 0.26rem;
+		height: auto;
+	}
+
+	.health-pill .top b {
+		color: var(--car-ok);
+		font-weight: 650;
+		white-space: nowrap;
+	}
+
+	.health-pill.warn .top b {
+		color: var(--car-warn);
+	}
+
+	.health-pill.bad .top b {
+		color: var(--car-bad);
+	}
+
+	.mini-bar {
+		height: 4px;
+		border-radius: 99px;
+		background: rgba(255, 255, 255, 0.09);
+		overflow: hidden;
+	}
+
+	.mini-bar > i {
+		display: block;
+		height: 100%;
+		background: var(--car-ok);
+		border-radius: 99px;
+	}
+
+	.health-pill.warn .mini-bar > i {
+		background: var(--car-warn);
+	}
+
+	.health-pill.bad .mini-bar > i {
+		background: var(--car-bad);
+	}
+
+	/* ================= FOOTER ================= */
+	.foot {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+		margin-top: 0.65rem;
+		color: var(--car-muted);
+		font-size: 0.69rem;
+		flex-shrink: 0;
+	}
+
+	/* ================= MEDIUM CONTAINER (2-col bento) ================= */
+	@container (max-width: 1080px) {
+		.layout {
+			grid-template-columns: clamp(16.5rem, 34%, 22rem) 1fr;
+			gap: 0.65rem;
+		}
+
+		.bento {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 0.55rem;
+		}
+	}
+
+	/* ================= NARROW CONTAINER / PHONE ================= */
+	@container (max-width: 760px) {
+		.layout {
+			display: flex;
+			flex-direction: column;
+		}
+
+		.hero-stage {
+			height: 10.5rem;
+			max-height: none;
+		}
+
+		.bento {
+			grid-template-columns: 1fr;
+		}
+
+		.map-card {
+			height: 8rem;
+		}
+
+		.foot {
+			flex-direction: column;
+			gap: 0.2rem;
+		}
+	}
+</style>
