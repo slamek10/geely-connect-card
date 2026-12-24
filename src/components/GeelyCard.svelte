@@ -52,6 +52,8 @@
 	import CarImage from './CarImage.svelte';
 	import CarTopView from './CarTopView.svelte';
 	import MiniMap from './MiniMap.svelte';
+	import SetupWizard, { type SetupPrefs } from './SetupWizard.svelte';
+	import { resolveLayout } from '../layouts';
 
 	let {
 		hass,
@@ -63,11 +65,67 @@
 		onMoreInfo?: (entityId: string) => void;
 	} = $props();
 
+	/* First-time & on-demand Setup Wizard preferences (persisted in localStorage) */
+	let localPrefs = $state<SetupPrefs>({});
+	let setupOpen = $state(false);
+	let setupLoaded = $state(false);
+
+	let storageKey = $derived(`geely-card-setup:${config?.device_id || config?.entity_prefix || 'default'}`);
+
+	$effect(() => {
+		const key = storageKey;
+		if (typeof localStorage === 'undefined') {
+			setupLoaded = true;
+			return;
+		}
+		try {
+			const raw = localStorage.getItem(key);
+			if (raw) {
+				const parsed = JSON.parse(raw);
+				if (parsed && typeof parsed === 'object') {
+					localPrefs = parsed.prefs ?? {};
+				}
+			} else if (!config?.skip_setup && !config?.layout_style && config?.mode !== 'compact') {
+				setupOpen = true;
+			}
+		} catch {
+			/* ignore storage errors */
+		}
+		setupLoaded = true;
+	});
+
+	function saveSetupPrefs(prefs: SetupPrefs) {
+		localPrefs = prefs;
+		setupOpen = false;
+		try {
+			localStorage.setItem(storageKey, JSON.stringify({ done: true, prefs }));
+		} catch {
+			/* ignore storage errors */
+		}
+	}
+
+	function dismissSetup() {
+		setupOpen = false;
+		try {
+			if (!localStorage.getItem(storageKey)) {
+				localStorage.setItem(storageKey, JSON.stringify({ done: true, prefs: localPrefs }));
+			}
+		} catch {
+			/* ignore storage errors */
+		}
+	}
+
+	let eff = $derived<GeelyCardConfig>({
+		...localPrefs,
+		...config,
+		...(Object.keys(localPrefs).length > 0 ? localPrefs : {})
+	} as GeelyCardConfig);
+
 	let langCode = $derived(
 		resolveLang(
-			config?.language === 'auto'
+			eff?.language === 'auto'
 				? hass?.locale?.language || hass?.language
-				: (config?.language ?? 'en')
+				: (eff?.language ?? 'en')
 		)
 	);
 	let t = $derived(createTranslator(langCode));
@@ -102,9 +160,9 @@
 	});
 
 	let carModelId = $derived(
-		config?.model
-			? resolveCarModel(config.model).id
-			: detectCarModel(resolved.deviceModel || config?.name)
+		eff?.model
+			? resolveCarModel(eff.model).id
+			: detectCarModel(resolved.deviceModel || eff?.name)
 	);
 
 	let car = $derived(
@@ -116,7 +174,7 @@
 	let locked = $derived(car?.driving ?? false);
 	let hasEntities = $derived(car ? Object.keys(car.ids).length > 0 : false);
 
-	let units = $derived(resolveUnits(config ?? {}, hass));
+	let units = $derived(resolveUnits(eff ?? {}, hass));
 
 	const entityUnit = (key: CarKey): string | undefined => {
 		const id = car?.ids[key];
@@ -168,12 +226,12 @@
 			.slice(0, 4)
 	);
 
-	let hiddenPanelSet = $derived(new Set<PanelId>(config?.hidden_panels ?? []));
+	let hiddenPanelSet = $derived(new Set<PanelId>(eff?.hidden_panels ?? []));
 	const showPanel = (id: PanelId) => !hiddenPanelSet.has(id);
 
 	let isLightTheme = $derived.by(() => {
-		if (config?.theme === 'light') return true;
-		if (config?.theme === 'auto') {
+		if (eff?.theme === 'light') return true;
+		if (eff?.theme === 'auto') {
 			if (typeof hass?.themes?.darkMode === 'boolean') return !hass.themes.darkMode;
 			if (typeof window !== 'undefined') {
 				return window.matchMedia?.('(prefers-color-scheme: light)').matches ?? false;
@@ -182,7 +240,8 @@
 		return false;
 	});
 
-	let isModern = $derived(config?.layout_style === 'modern');
+	let activeLayout = $derived(resolveLayout(eff?.layout_style));
+	let isModern = $derived(activeLayout.id === 'classic2');
 
 	let climateGlow = $derived.by(() => {
 		if (!car?.climateOn) return 'transparent';
@@ -286,15 +345,15 @@
 			return Number.isFinite(val) ? val : undefined;
 		};
 		return computeChargingCost({
-			tariffMode: config?.tariff_mode === 'dual' ? 'dual' : 'single',
+			tariffMode: eff?.tariff_mode === 'dual' ? 'dual' : 'single',
 			nowMs: now,
-			priceHigh: config?.electricity_price,
-			priceLow: config?.electricity_price_low,
-			lowStart: config?.low_tariff_start,
-			lowEnd: config?.low_tariff_end,
-			currency: config?.currency || '€',
-			meterHighKwh: readNum(config?.charger_energy_entity),
-			meterLowKwh: readNum(config?.charger_energy_entity_low),
+			priceHigh: eff?.electricity_price,
+			priceLow: eff?.electricity_price_low,
+			lowStart: eff?.low_tariff_start,
+			lowEnd: eff?.low_tariff_end,
+			currency: eff?.currency || '€',
+			meterHighKwh: readNum(eff?.charger_energy_entity),
+			meterLowKwh: readNum(eff?.charger_energy_entity_low),
 			chargePowerKw: car?.charging ? car.chargePower : undefined,
 			timeToFullMin: car?.charging ? car.timeToFull : undefined
 		});
@@ -596,9 +655,9 @@
 		if (entityId) onMoreInfo?.(entityId);
 	};
 
-	let showHeader = $derived(config?.show_header !== false);
-	let showChips = $derived(config?.show_chips !== false);
-	let showFooter = $derived(config?.show_footer !== false);
+	let showHeader = $derived(eff?.show_header !== false);
+	let showChips = $derived(eff?.show_chips !== false);
+	let showFooter = $derived(eff?.show_footer !== false);
 </script>
 
 {#snippet toggleRow(label: string, key: CarKey, value: boolean | undefined, heat = false)}
@@ -746,6 +805,15 @@
 						</span>
 					</div>
 				</div>
+				<button
+					type="button"
+					class="iconbtn"
+					onclick={() => (setupOpen = true)}
+					aria-label="Dashboard Setup"
+					title="Dashboard Setup & Layout"
+				>
+					<HaIcon icon="mdi:tune-variant" size="1.05rem" />
+				</button>
 				{#if car.ids.refresh_data}
 					<button
 						class="iconbtn"
@@ -890,7 +958,7 @@
 						<CarImage
 							src={config?.image}
 							model={carModelId}
-							color={config?.color}
+							color={eff?.color}
 							charging={false}
 							alt={car.name}
 						/>
@@ -1239,7 +1307,7 @@
 									alt={body.text}
 									src={config?.top_image}
 									model={carModelId}
-									color={config?.color}
+									color={eff?.color}
 								/>
 							</div>
 							<div class="tire-col right">
@@ -1707,10 +1775,9 @@
 {/snippet}
 
 <div
-	class="geely-card-shell"
+	class={`geely-card-shell ${activeLayout.cssClass}`}
 	class:compact-card={isCompact}
 	class:theme-light={isLightTheme}
-	class:style-modern={isModern}
 >
 	{#if !car || !hasEntities}
 		<div class="empty-state">
@@ -1791,7 +1858,7 @@
 				<CarImage
 					src={config?.image}
 					model={carModelId}
-					color={config?.color}
+					color={eff?.color}
 					charging={false}
 					alt={car.name}
 				/>
@@ -1876,13 +1943,35 @@
 		}}
 	>
 		<div
-			class="popup-dialog geely-card-shell"
+			class={`popup-dialog geely-card-shell ${activeLayout.cssClass}`}
 			class:theme-light={isLightTheme}
-			class:style-modern={isModern}
 		>
 			{@render fullDashboard(true)}
 		</div>
 	</div>
+{/if}
+
+{#if setupOpen && setupLoaded && car && hasEntities}
+	<SetupWizard
+		initial={{
+			layout_style: activeLayout.id,
+			model: carModelId,
+			color: eff?.color,
+			theme: eff?.theme,
+			language: eff?.language,
+			unit_system: eff?.unit_system,
+			pressure_unit: eff?.pressure_unit,
+			tariff_mode: eff?.tariff_mode,
+			hidden_panels: eff?.hidden_panels,
+			show_header: eff?.show_header,
+			show_chips: eff?.show_chips,
+			show_footer: eff?.show_footer
+		}}
+		detectedModel={carModelId}
+		light={isLightTheme}
+		onApply={saveSetupPrefs}
+		onClose={dismissSetup}
+	/>
 {/if}
 
 <style>

@@ -12,6 +12,7 @@
 		type CarModelId
 	} from '../carColors';
 	import SearchableSelect, { type SelectOption } from './SearchableSelect.svelte';
+	import { CARD_LAYOUTS, resolveLayout, type CardLayoutId } from '../layouts';
 
 	let {
 		hass,
@@ -170,10 +171,10 @@
 		{ value: 'compact', label: 'Compact Mini (+ popup)' }
 	];
 
-	const layoutStyleOptions: SelectOption[] = [
-		{ value: 'classic', label: 'Classic (Original Bento)' },
-		{ value: 'modern', label: 'Modern v2.0 (Sleek Glass)' }
-	];
+	const layoutStyleOptions: SelectOption[] = CARD_LAYOUTS.map((l) => ({
+		value: l.id,
+		label: l.name
+	}));
 
 	const themeOptions: SelectOption[] = [
 		{ value: 'dark', label: 'Dark (default)' },
@@ -316,9 +317,9 @@
 			<span>Card Style</span>
 			<SearchableSelect
 				options={layoutStyleOptions}
-				value={config.layout_style ?? 'classic'}
+				value={resolveLayout(config.layout_style).id}
 				searchPlaceholder="Search styles..."
-				onChange={(v) => update({ layout_style: v as 'classic' | 'modern' })}
+				onChange={(v) => update({ layout_style: v as CardLayoutId })}
 			/>
 		</div>
 	</div>

@@ -1,6 +1,7 @@
 import type { CarColorId, CarModelId } from './carColors';
 import type { CarAction } from './carActions';
 import type { LangCode } from './i18n';
+import type { CardLayoutId } from './layouts';
 
 export type PanelId = 'climate' | 'body' | 'charging' | 'driving' | 'location' | 'service';
 
@@ -86,8 +87,10 @@ export interface GeelyCardConfig {
 	color?: CarColorId;
 	/** Card display mode: 'full' (default) or 'compact' (mini dashboard card with popup) */
 	mode?: 'full' | 'compact';
-	/** Visual layout style: 'classic' (default) or 'modern' (v2.0 luxury glass redesign) */
-	layout_style?: 'classic' | 'modern';
+	/** Visual layout style: 'classic1' (default) or 'classic2' (also accepts legacy 'classic' | 'modern') */
+	layout_style?: CardLayoutId | 'classic' | 'modern';
+	/** Set true to skip the first-time interactive setup wizard */
+	skip_setup?: boolean;
 	/** Optional HA navigation path when tapping the car in compact mode (e.g. '/lovelace/car') */
 	tap_path?: string;
 	/** Card theme: 'dark' (default) | 'light' | 'auto' (follows HA darkMode) */
