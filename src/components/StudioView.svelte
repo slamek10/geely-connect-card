@@ -1123,7 +1123,7 @@
 	.app.small .panel{position:relative;inset:auto;width:auto;margin:30px 12px 0;padding:24px 20px 12px;overflow:visible}
 	.app.small[data-view=overview] .panel{display:none}
 	.app.small[data-view=body] .panel{margin-top:14px}
-	.app.small .dock{position:sticky;bottom:max(12px,env(safe-area-inset-bottom));left:auto;transform:none;justify-content:space-between;gap:0;border-radius:26px;max-width:560px;margin:22px 10px 0}
+	.app.small .dock{position:sticky;bottom:max(12px,env(safe-area-inset-bottom));left:auto;transform:none;justify-content:space-between;gap:0;border-radius:26px;max-width:560px;width:calc(100% - 20px);margin:22px auto 0}
 	.app.small .dock button{flex:1 1 auto;padding:0 3px;height:56px;letter-spacing:-.01em;flex-direction:column;justify-content:center;gap:3px;font-size:11.5px;border-radius:21px}
 	.app.small .dock svg{width:22px;height:22px}
 	.app.small .toast{position:fixed;bottom:92px}
