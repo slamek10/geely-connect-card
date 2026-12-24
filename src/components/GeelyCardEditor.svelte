@@ -73,6 +73,7 @@
 			'name',
 			'model',
 			'mode',
+			'layout_style',
 			'tap_path',
 			'theme',
 			'unit_system',
@@ -167,6 +168,11 @@
 	const modeOptions: SelectOption[] = [
 		{ value: 'full', label: 'Full Dashboard' },
 		{ value: 'compact', label: 'Compact Mini (+ popup)' }
+	];
+
+	const layoutStyleOptions: SelectOption[] = [
+		{ value: 'classic', label: 'Classic (Original Bento)' },
+		{ value: 'modern', label: 'Modern v2.0 (Sleek Glass)' }
 	];
 
 	const themeOptions: SelectOption[] = [
@@ -307,14 +313,24 @@
 		</div>
 
 		<div class="field">
-			<span>Theme</span>
+			<span>Card Style</span>
 			<SearchableSelect
-				options={themeOptions}
-				value={config.theme ?? 'dark'}
-				searchPlaceholder="Search themes..."
-				onChange={(v) => update({ theme: v as 'dark' | 'light' | 'auto' })}
+				options={layoutStyleOptions}
+				value={config.layout_style ?? 'classic'}
+				searchPlaceholder="Search styles..."
+				onChange={(v) => update({ layout_style: v as 'classic' | 'modern' })}
 			/>
 		</div>
+	</div>
+
+	<div class="field">
+		<span>Theme</span>
+		<SearchableSelect
+			options={themeOptions}
+			value={config.theme ?? 'dark'}
+			searchPlaceholder="Search themes..."
+			onChange={(v) => update({ theme: v as 'dark' | 'light' | 'auto' })}
+		/>
 	</div>
 
 	{#if config.mode === 'compact'}

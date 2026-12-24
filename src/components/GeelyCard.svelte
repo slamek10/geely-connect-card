@@ -182,6 +182,78 @@
 		return false;
 	});
 
+	let isModern = $derived(config?.layout_style === 'modern');
+
+	let climateGlow = $derived.by(() => {
+		if (!car?.climateOn) return 'transparent';
+		const tC = car.targetTemp ?? 22;
+		if (tC <= 19.5) return 'rgba(56, 189, 248, 0.28)';
+		if (tC >= 22.0) return 'rgba(249, 115, 22, 0.28)';
+		return 'rgba(52, 211, 153, 0.24)';
+	});
+
+	/* 24h Battery Sparkline from HA Recorder (Modern style) */
+	let batteryHistory = $state<number[]>([]);
+	let lastHistoryEntity = '';
+	$effect(() => {
+		const entityId = car?.ids.battery;
+		if (!isModern || !entityId || !hass?.callWS) return;
+		if (entityId === lastHistoryEntity && batteryHistory.length > 0) return;
+		lastHistoryEntity = entityId;
+		const start = new Date(Date.now() - 24 * 3600_000).toISOString();
+		hass
+			.callWS<Record<string, Array<{ s?: string; state?: string }>>>({
+				type: 'history/history_during_period',
+				start_time: start,
+				entity_ids: [entityId],
+				minimal_response: true,
+				no_attributes: true
+			})
+			.then((res) => {
+				const rawList = res?.[entityId] ?? [];
+				const nums = rawList
+					.map((pt) => Number(pt.s ?? pt.state))
+					.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100);
+				if (nums.length >= 2) {
+					const step = Math.max(1, Math.floor(nums.length / 24));
+					const sampled = nums.filter((_, i) => i % step === 0);
+					if (sampled[sampled.length - 1] !== nums[nums.length - 1]) {
+						sampled.push(nums[nums.length - 1]);
+					}
+					batteryHistory = sampled;
+				}
+			})
+			.catch(() => {
+				/* recorder unavailable — sparkline simply stays hidden */
+			});
+	});
+
+	let sparklineSvg = $derived.by(() => {
+		if (batteryHistory.length < 2) return undefined;
+		const w = 260;
+		const h = 48;
+		const pad = 5;
+		const min = Math.max(0, Math.min(...batteryHistory) - 4);
+		const max = Math.min(100, Math.max(...batteryHistory) + 4);
+		const span = Math.max(10, max - min);
+		const pts = batteryHistory.map((v, i) => {
+			const x = (i / (batteryHistory.length - 1)) * w;
+			const y = h - pad - ((v - min) / span) * (h - pad * 2);
+			return [Number(x.toFixed(1)), Number(y.toFixed(1))] as const;
+		});
+		const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
+		const area = `${line} L${w},${h} L0,${h} Z`;
+		const last = pts[pts.length - 1];
+		return {
+			line,
+			area,
+			lastX: last[0],
+			lastY: last[1],
+			firstVal: batteryHistory[0],
+			lastVal: batteryHistory[batteryHistory.length - 1]
+		};
+	});
+
 	let weatherState = $derived(
 		config?.weather_entity ? hass?.states?.[config.weather_entity]?.state : undefined
 	);
@@ -616,9 +688,16 @@
 {#snippet tirePill(position: Tire['position'])}
 	{@const tp = tire(position)}
 	{#if tp}
-		<div class="tire-pill" class:warn={tp.level === 'low'} class:bad={tp.level === 'flat'}>
+		{@const tireKey = `tire_pressure_${position}` as CarKey}
+		<button
+			type="button"
+			class="tire-pill"
+			class:warn={tp.level === 'low'}
+			class:bad={tp.level === 'flat'}
+			onclick={() => openMoreInfo(tireKey)}
+		>
 			<div class="p">
-				{fmtPress(tp.pressure, `tire_pressure_${position}` as CarKey)}
+				{fmtPress(tp.pressure, tireKey)}
 				<span class="u">{units.pressure}</span>
 			</div>
 			<div class="meta">
@@ -626,7 +705,7 @@
 					? ` · ${fmtTemp(tp.temperature, `tire_temperature_${position}` as CarKey)} ${units.temperature}`
 					: ''}
 			</div>
-		</div>
+		</button>
 	{:else}
 		<div class="tire-pill empty"></div>
 	{/if}
@@ -882,7 +961,7 @@
 									{/if}
 								</div>
 								<div class="bar">
-									<i class="ev" style:width="{Math.min(100, car.battery)}%"></i>
+									<i class="ev" class:charging={car.charging} style:width="{Math.min(100, car.battery)}%"></i>
 								</div>
 							</div>
 						</div>
@@ -1000,7 +1079,7 @@
 			<div class="bento">
 				<!-- 1. CLIMATE & CABIN -->
 				{#if showPanel('climate')}
-				<section class="panel">
+				<section class="panel climate-panel" style:--climate-glow={climateGlow}>
 					<div class="panel-head">
 						<HaIcon icon="mdi:air-conditioner" size="0.95rem" style="color: var(--car-ev)" />
 						<h2>{t('car_climate_panel')}</h2>
@@ -1189,6 +1268,39 @@
 						<h2>{t('car_charging_panel')}</h2>
 					</div>
 					<div class="panel-body">
+						{#if isModern && sparklineSvg}
+							<div class="spark-card">
+								<div class="spark-head">
+									<span>{t('car_battery')} (24 h)</span>
+									<span class="ev">{fmt(sparklineSvg.firstVal)}% → {fmt(sparklineSvg.lastVal)}%</span>
+								</div>
+								<svg viewBox="0 0 260 48" class="spark-svg" aria-hidden="true">
+									<defs>
+										<linearGradient id="geelySparkFill" x1="0" y1="0" x2="0" y2="1">
+											<stop offset="0%" stop-color="var(--car-ev)" stop-opacity="0.32" />
+											<stop offset="100%" stop-color="var(--car-ev)" stop-opacity="0" />
+										</linearGradient>
+									</defs>
+									<path d={sparklineSvg.area} fill="url(#geelySparkFill)" />
+									<path
+										d={sparklineSvg.line}
+										fill="none"
+										stroke="var(--car-ev)"
+										stroke-width="2.2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+									/>
+									<circle
+										cx={sparklineSvg.lastX}
+										cy={sparklineSvg.lastY}
+										r="3.6"
+										fill="var(--car-ev)"
+										stroke="#fff"
+										stroke-width="1.4"
+									/>
+								</svg>
+							</div>
+						{/if}
 						{#if chargingCost && (chargingCost.meterKwh !== undefined || chargingCost.estRemainingCost !== undefined)}
 							<div class="kpi-strip">
 								{#if chargingCost.meterKwh !== undefined}
@@ -1594,7 +1706,12 @@
 	{/if}
 {/snippet}
 
-<div class="geely-card-shell" class:compact-card={isCompact} class:theme-light={isLightTheme}>
+<div
+	class="geely-card-shell"
+	class:compact-card={isCompact}
+	class:theme-light={isLightTheme}
+	class:style-modern={isModern}
+>
 	{#if !car || !hasEntities}
 		<div class="empty-state">
 			<div class="car-emblem">
@@ -1758,7 +1875,11 @@
 			if (e.target === e.currentTarget) popupOpen = false;
 		}}
 	>
-		<div class="popup-dialog geely-card-shell" class:theme-light={isLightTheme}>
+		<div
+			class="popup-dialog geely-card-shell"
+			class:theme-light={isLightTheme}
+			class:style-modern={isModern}
+		>
 			{@render fullDashboard(true)}
 		</div>
 	</div>
@@ -3424,6 +3545,214 @@
 
 	.theme-light .toggle.heat.on {
 		background: var(--car-heat);
+	}
+
+	/* ================= MODERN v2.0 GLASS STYLE ================= */
+	@keyframes chargeShimmer {
+		0% {
+			transform: translateX(-120%);
+		}
+		100% {
+			transform: translateX(220%);
+		}
+	}
+
+	.bar i.ev.charging {
+		position: relative;
+		overflow: hidden;
+	}
+
+	.bar i.ev.charging::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		width: 55%;
+		background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+		animation: chargeShimmer 2s infinite linear;
+	}
+
+	.tire-pill {
+		text-align: inherit;
+		cursor: pointer;
+		transition: border-color 140ms ease, transform 140ms ease;
+	}
+
+	.tire-pill:hover {
+		border-color: var(--car-ev-border);
+	}
+
+	.spark-card {
+		background: rgba(0, 0, 0, 0.22);
+		border: 1px solid rgba(255, 255, 255, 0.06);
+		border-radius: 0.78rem;
+		padding: 0.45rem 0.6rem 0.35rem;
+	}
+
+	.theme-light .spark-card {
+		background: rgba(255, 255, 255, 0.72);
+		border-color: rgba(15, 23, 42, 0.09);
+	}
+
+	.spark-head {
+		display: flex;
+		justify-content: space-between;
+		font-size: 0.66rem;
+		color: var(--car-dim);
+		margin-bottom: 0.25rem;
+	}
+
+	.spark-head .ev {
+		color: var(--car-ev);
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.spark-svg {
+		display: block;
+		width: 100%;
+		height: 2.8rem;
+		overflow: visible;
+	}
+
+	.geely-card-shell.style-modern {
+		background:
+			radial-gradient(750px 380px at 18% -8%, rgba(56, 189, 248, 0.14), transparent 60%),
+			radial-gradient(620px 340px at 88% 0%, rgba(99, 102, 241, 0.11), transparent 55%),
+			#070b11;
+		border-radius: 1.65rem;
+		padding: 1.05rem 1.15rem 1rem;
+		border-color: rgba(255, 255, 255, 0.09);
+		box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
+	}
+
+	.geely-card-shell.style-modern.theme-light {
+		background:
+			radial-gradient(750px 380px at 18% -8%, rgba(2, 132, 199, 0.11), transparent 60%),
+			radial-gradient(620px 340px at 88% 0%, rgba(99, 102, 241, 0.08), transparent 55%),
+			#eef2f7;
+		border-color: rgba(15, 23, 42, 0.1);
+		box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+	}
+
+	.style-modern .layout {
+		display: flex;
+		flex-direction: column;
+		gap: 0.9rem;
+	}
+
+	.style-modern .left {
+		display: grid;
+		grid-template-columns: minmax(17rem, 5fr) minmax(0, 7fr);
+		gap: 0.9rem 1.25rem;
+		align-items: center;
+		padding: 1rem 1.2rem;
+		border-radius: 1.4rem;
+		background: rgba(15, 22, 33, 0.76);
+		border: 1px solid var(--car-border);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+	}
+
+	.style-modern.theme-light .left {
+		background: rgba(255, 255, 255, 0.82);
+	}
+
+	.style-modern .energy-card {
+		grid-column: 1;
+		grid-row: 1;
+		background: transparent;
+		border: 0;
+		padding: 0;
+	}
+
+	.style-modern .hero-stage {
+		grid-column: 2;
+		grid-row: 1;
+		height: 14.5rem;
+		max-height: none;
+		border: 0;
+		background:
+			radial-gradient(ellipse 68% 36% at 50% 82%, var(--hero-glow, rgba(56, 189, 248, 0.28)), transparent 74%);
+	}
+
+	.style-modern .actions-dock {
+		grid-column: 1 / -1;
+		grid-template-columns: repeat(auto-fit, minmax(4.6rem, 1fr));
+		gap: 0.45rem;
+		padding-top: 0.25rem;
+	}
+
+	.style-modern .quick-btn {
+		border-radius: 0.95rem;
+		padding: 0.55rem 0.25rem;
+	}
+
+	.style-modern .quick-btn:hover:not(:disabled) {
+		transform: translateY(-2px);
+	}
+
+	.style-modern .bento {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.85rem;
+	}
+
+	.style-modern .panel {
+		position: relative;
+		border-radius: 1.35rem;
+		padding: 0.9rem 0.95rem;
+		background: rgba(15, 22, 33, 0.76);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+	}
+
+	.style-modern.theme-light .panel {
+		background: rgba(255, 255, 255, 0.84);
+	}
+
+	.style-modern .climate-panel {
+		overflow: hidden;
+	}
+
+	.style-modern .climate-panel::before {
+		content: '';
+		position: absolute;
+		top: -3.5rem;
+		right: -3.5rem;
+		width: 11rem;
+		height: 11rem;
+		border-radius: 50%;
+		background: var(--climate-glow, transparent);
+		filter: blur(36px);
+		pointer-events: none;
+		transition: background 450ms ease;
+	}
+
+	@container (max-width: 1080px) {
+		.style-modern .bento {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	@container (max-width: 760px) {
+		.style-modern .left {
+			display: flex;
+			flex-direction: column;
+			padding: 0.85rem;
+		}
+
+		.style-modern .hero-stage {
+			width: 100%;
+			height: 10.5rem;
+		}
+
+		.style-modern .actions-dock {
+			width: 100%;
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+
+		.style-modern .bento {
+			grid-template-columns: 1fr;
+		}
 	}
 
 	/* ================= MEDIUM CONTAINER (2-col bento) ================= */

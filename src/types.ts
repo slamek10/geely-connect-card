@@ -86,6 +86,8 @@ export interface GeelyCardConfig {
 	color?: CarColorId;
 	/** Card display mode: 'full' (default) or 'compact' (mini dashboard card with popup) */
 	mode?: 'full' | 'compact';
+	/** Visual layout style: 'classic' (default) or 'modern' (v2.0 luxury glass redesign) */
+	layout_style?: 'classic' | 'modern';
 	/** Optional HA navigation path when tapping the car in compact mode (e.g. '/lovelace/car') */
 	tap_path?: string;
 	/** Card theme: 'dark' (default) | 'light' | 'auto' (follows HA darkMode) */
