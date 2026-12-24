@@ -1,6 +1,7 @@
 import { mount, unmount } from 'svelte';
 import GeelyCard from './components/GeelyCard.svelte';
 import GeelyCardEditor from './components/GeelyCardEditor.svelte';
+import { newSetupId } from './setupPrefs';
 import type { GeelyCardConfig, HomeAssistant } from './types';
 
 const CARD_TAG = 'geely-connect-card';
@@ -90,7 +91,8 @@ class GeelyConnectCardElement extends HTMLElement {
 
 	static getStubConfig(): GeelyCardConfig {
 		return {
-			type: `custom:${CARD_TAG}`
+			type: `custom:${CARD_TAG}`,
+			setup_id: newSetupId()
 		};
 	}
 

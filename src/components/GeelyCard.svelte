@@ -56,6 +56,7 @@
 	import {
 		activePrefs,
 		choose,
+		needsSetup,
 		parseSetup,
 		seeConfig,
 		type SavedSetup,
@@ -104,10 +105,8 @@
 				if (next !== stored && !editing) localStorage.setItem(key, JSON.stringify(next));
 			} else {
 				saved = undefined;
-				if (!config?.skip_setup && !config?.layout_style && config?.mode !== 'compact') {
-					setupOpen = true;
-				}
 			}
+			if (needsSetup(stored, config)) setupOpen = true;
 		} catch {
 			/* ignore storage errors */
 		}
@@ -132,7 +131,7 @@
 	}
 
 	function dismissSetup() {
-		if (saved) setupOpen = false;
+		if (saved && !needsSetup(saved, config)) setupOpen = false;
 		else saveSetupPrefs({});
 	}
 

@@ -91,6 +91,8 @@ export interface GeelyCardConfig {
 	layout_style?: CardLayoutId | 'classic' | 'modern';
 	/** Set true to skip the first-time interactive setup wizard */
 	skip_setup?: boolean;
+	/** Set when the card is added from the card picker, so its setup opens once */
+	setup_id?: string;
 	/** Optional HA navigation path when tapping the car in compact mode (e.g. '/lovelace/car') */
 	tap_path?: string;
 	/** Card theme: 'dark' (default) | 'light' | 'auto' (follows HA darkMode) */

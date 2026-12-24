@@ -34,6 +34,8 @@ export interface SavedSetup {
 	prefs: SetupPrefs;
 	/** By card mode, as a car often has a compact and a full card sharing this setup */
 	cards?: Partial<Record<'full' | 'compact', SeenCard>>;
+	/** `setup_id` of the added cards whose setup was finished or closed here */
+	added?: string[];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -50,11 +52,22 @@ export function parseSetup(raw: string | null): SavedSetup | undefined {
 	try {
 		const saved = JSON.parse(raw);
 		if (saved && typeof saved === 'object')
-			return { done: true, prefs: saved.prefs ?? {}, cards: saved.cards };
+			return { done: true, prefs: saved.prefs ?? {}, cards: saved.cards, added: saved.added };
 	} catch {
 		/* unreadable: as if nothing was chosen */
 	}
 	return { done: true, prefs: {} };
+}
+
+/** Marks a card as newly added to a dashboard. Not randomUUID: that needs https */
+export const newSetupId = () =>
+	Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/** Whether to open the setup by itself: once per card added, or once per car for older configs */
+export function needsSetup(saved: SavedSetup | undefined, config: GeelyCardConfig): boolean {
+	if (config.skip_setup || config.mode === 'compact') return false;
+	if (config.setup_id) return !saved?.added?.includes(config.setup_id);
+	return !saved && !config.layout_style;
 }
 
 /** Notes what `config` changed since last seen. A card not seen before changed nothing. */
@@ -93,5 +106,7 @@ export function choose(
 		const card = cards[mode];
 		if (card) cards[mode] = { ...card, dropped: card.dropped.filter((key) => !(key in prefs)) };
 	}
-	return { done: true, prefs: { ...next.prefs, ...prefs }, cards };
+	const added = (next.added ?? []).filter((id) => id !== config.setup_id);
+	if (config.setup_id) added.push(config.setup_id);
+	return { done: true, prefs: { ...next.prefs, ...prefs }, cards, added: added.slice(-50) };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activePrefs, choose, parseSetup, seeConfig } from './setupPrefs';
+import { activePrefs, choose, needsSetup, newSetupId, parseSetup, seeConfig } from './setupPrefs';
 import type { GeelyCardConfig } from './types';
 
 const conf = (c: Partial<GeelyCardConfig> = {}): GeelyCardConfig => ({ type: 'x', ...c });
@@ -46,5 +46,31 @@ describe('saved setup and card config', () => {
 		expect(activePrefs(seeConfig(seen, edited), edited)).toEqual({});
 		expect(parseSetup(null)).toBeUndefined();
 		expect(parseSetup('{broken')?.prefs).toEqual({});
+	});
+});
+
+describe('when the setup opens by itself', () => {
+	const first = conf({ setup_id: 'a' });
+	const done = choose(undefined, first, { layout_style: 'studio' });
+
+	it('opens once for every card added, also for a car set up before', () => {
+		expect(needsSetup(undefined, first)).toBe(true);
+		expect(needsSetup(done, first)).toBe(false);
+		expect(needsSetup(done, conf({ setup_id: 'b' }))).toBe(true);
+		expect(needsSetup(choose(done, conf({ setup_id: 'b' }), {}), first)).toBe(false);
+		expect(newSetupId()).not.toBe(newSetupId());
+	});
+
+	it('remembers it across a reload and config edits', () => {
+		const stored = parseSetup(JSON.stringify(seeConfig(done, conf({ setup_id: 'a', color: 'blue' }))));
+		expect(needsSetup(stored, first)).toBe(false);
+	});
+
+	it('leaves cards added before, compact cards and skip_setup alone', () => {
+		expect(needsSetup(done, conf())).toBe(false);
+		expect(needsSetup(undefined, conf())).toBe(true);
+		expect(needsSetup(undefined, conf({ layout_style: 'classic2' }))).toBe(false);
+		expect(needsSetup(undefined, conf({ setup_id: 'c', mode: 'compact' }))).toBe(false);
+		expect(needsSetup(undefined, conf({ setup_id: 'c', skip_setup: true }))).toBe(false);
 	});
 });
