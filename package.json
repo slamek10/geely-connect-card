@@ -1,6 +1,6 @@
 {
 	"name": "geely-connect-card",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "Home Assistant Lovelace custom card for Geely vehicles via geely_connect",
 	"type": "module",
 	"license": "MIT",

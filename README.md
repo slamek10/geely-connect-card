@@ -8,18 +8,45 @@ A sleek, full-featured **Home Assistant Lovelace custom card** for Geely vehicle
 
 ---
 
-## Screenshots
+## Three Layouts, One Card
 
-### Desktop / Tablet — Charging (Alpine White)
-![Geely Connect Card — Charging (Alpine White)](docs/screenshots/dashboard-charging-white.png?v=2)
+Pick the look you like in the Setup Wizard, in the Visual Card Editor, or with `layout_style` in YAML. You can switch at any time; all three show the same car and the same controls.
 
-### Desktop / Tablet — Active Climate, Open Doors & Low Tire Warning (Glacier Blue)
-![Geely Connect Card — Climate & Open Doors (Glacier Blue)](docs/screenshots/dashboard-climate-blue.png?v=2)
+### Studio v3.0 — `layout_style: studio` *(new)*
 
-### Mobile Responsive Layout (Jungle Green)
+The car stands in a room lit in its own paint color, with one giant number and seven full-screen views: **Overview, Climate, Charging, Doors, Driving, Map** and **Service**. Change the paint color or switch between day and night right in the header.
+
+![Studio v3.0 — Overview (Glacier Blue, day)](docs/screenshots/studio-overview.webp)
+
+| Climate: the room warms or cools with the temperature you set | Charging: the car fills up with the battery |
+| --- | --- |
+| ![Studio v3.0 — Climate](docs/screenshots/studio-climate.webp) | ![Studio v3.0 — Charging](docs/screenshots/studio-charging.webp) |
+| **Doors: open parts and low tires stand out** | **Driving: electricity vs. fuel and consumption** |
+| ![Studio v3.0 — Doors](docs/screenshots/studio-doors.webp) | ![Studio v3.0 — Driving](docs/screenshots/studio-driving.webp) |
+
 <p align="center">
-  <img src="docs/screenshots/mobile-green.png?v=2" alt="Geely Connect Card — Mobile Layout (Jungle Green)" width="360" />
+  <img src="docs/screenshots/studio-mobile.webp" alt="Studio v3.0 — Overview on a phone" width="300" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/studio-mobile-climate.webp" alt="Studio v3.0 — Climate on a phone" width="300" />
 </p>
+
+### Classic v2.0 — `layout_style: classic2` *(new)*
+
+Full-width studio hero, frosted glass panels, 24-hour battery sparkline and a thermal glow while the climate is on.
+
+![Classic v2.0](docs/screenshots/classic-v2.webp)
+
+### Classic v1.0 — `layout_style: classic1` *(default)*
+
+The original compact layout: vehicle dock on the left, 3×2 bento grid on the right.
+
+![Classic v1.0](docs/screenshots/classic-v1.webp)
+
+### Setup Wizard *(new)*
+
+Opens when you add the card and shows a live preview of every layout with your own car.
+
+![Setup Wizard](docs/screenshots/setup-wizard.webp)
 
 ---
 
@@ -27,6 +54,8 @@ A sleek, full-featured **Home Assistant Lovelace custom card** for Geely vehicle
 
 The card brings your entire vehicle into a single responsive dashboard (or popup):
 
+- **Three layouts** — **Studio v3.0**, **Classic v2.0** and **Classic v1.0**, switchable at any time.
+- **Interactive Setup Wizard** — four short steps (layout, vehicle, units, panels) each time you add the card; reopen it with the settings icon on the card.
 - **Zero-config entity discovery** — automatically finds your `geely_connect` device in Home Assistant and maps all supported entities. Models with fewer entities gracefully hide unavailable rows.
 - **Hero & Energy overview** — vehicle side profile with dynamic ambient glow (charging / climate / open door / ready), combined EV + fuel range, battery & fuel progress bars, and live AC/DC charging power, current, voltage, and estimated completion time.
 - **Quick Actions with Driving Safety Lock** — one-tap buttons for **Lock/Unlock**, **Climate**, **Defrost**, **Driver Seat Heat**, **Window Ventilation**, **Trunk**, **Frunk** *(on supported EVs like EX2)*, **Find Car**, and **Charging**:
@@ -100,6 +129,22 @@ Before installing this card, make sure you have:
    ```
 3. In most setups, **nothing else is required** — your Geely vehicle is detected automatically.
 
+### Step 3 — Choose Your Look in the Setup Wizard
+
+When you add the card from the card picker, the **Setup Wizard** opens and takes you through four steps:
+
+1. **Layout** — live previews of all three layouts
+2. **Vehicle** — model and exterior color
+3. **Units** — theme, language, units and electricity tariff
+4. **Panels** — which panels and card sections to show
+
+Good to know:
+
+- **Skip** keeps the current settings. Reopen the wizard any time with the settings icon on the card (not shown on the compact card).
+- Your choices are saved **in the browser you make them in**, so the wizard opens once on each device. For the same look everywhere, set the options in the Visual Card Editor or YAML.
+- If you change the same setting in both the wizard and the card configuration, **the latest change wins**.
+- Set `skip_setup: true` if you never want the wizard to open by itself.
+
 ### Recommended Layouts
 
 - **Sections Dashboard (HA 2024+)**: Place the card in a full-width section (12 columns) for the full 2-column + 3×2 bento layout.
@@ -119,6 +164,8 @@ entity_prefix: garaza_geely_starray_em_i # Optional: fallback entity_id prefix i
 name: Geely Starray EM-i # Optional: custom display title
 model: starray_em_i # Optional: auto-detected | 'starray_em_i' | 'ex5' | 'monjaro_em_i' | 'ex2' | 'emgrand_l_em_i'
 color: white # Optional: official paint color for the selected model (default: 'white')
+layout_style: studio # Optional: 'classic1' (default) | 'classic2' | 'studio'
+skip_setup: false # Optional: true = never open the Setup Wizard by itself (default: false)
 mode: full # Optional: 'full' (default) | 'compact' (mini card with built-in full-screen popup)
 tap_path: /lovelace/car # Optional (compact mode): navigate to a HA view instead of opening built-in popup
 theme: dark # Optional: 'dark' (default) | 'light' | 'auto' (follows Home Assistant theme)
@@ -176,6 +223,8 @@ show_footer: true # Optional (default: true)
   2. If you have multiple vehicles or a custom entity setup, set `entity_prefix` in the card config (for example, if your battery sensor is `sensor.my_geely_battery`, set `entity_prefix: my_geely`).
 - **Card doesn't appear after HACS download**:
   - Clear browser cache / hard refresh, and check **Settings → Dashboards → Resources** to confirm `/hacsfiles/geely-connect-card/geely-connect-card.js` is listed as a JavaScript Module.
+- **The new layouts or the Setup Wizard don't show up after an update**:
+  - Hard refresh the browser (`Ctrl+Shift+R` / `Cmd+Shift+R`). Cards added before v0.5.0 keep their look; use the settings icon on the card to open the wizard.
 - **Remote controls are disabled**:
   - For safety, controls are automatically locked while `speed > 0`, `engine_state` is running, or the parking brake is released.
 
