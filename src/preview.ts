@@ -38,6 +38,7 @@ const pressureUnit = (params.get('pressure') || undefined) as
 	| 'psi'
 	| 'kPa'
 	| undefined;
+const layout = (params.get('layout') || undefined) as GeelyCardConfig['layout_style'];
 const width = params.get('width');
 
 const wrap = document.getElementById('wrap')!;
@@ -115,6 +116,7 @@ card.setConfig({
 	language: lang,
 	mode,
 	theme,
+	layout_style: layout,
 	unit_system: unitSystem,
 	pressure_unit: pressureUnit
 });

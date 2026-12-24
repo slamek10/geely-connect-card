@@ -87,7 +87,7 @@ export interface GeelyCardConfig {
 	color?: CarColorId;
 	/** Card display mode: 'full' (default) or 'compact' (mini dashboard card with popup) */
 	mode?: 'full' | 'compact';
-	/** Visual layout style: 'classic1' (default) or 'classic2' (also accepts legacy 'classic' | 'modern') */
+	/** Visual layout style: 'classic1' (default), 'classic2' or 'studio' (also accepts legacy 'classic' | 'modern') */
 	layout_style?: CardLayoutId | 'classic' | 'modern';
 	/** Set true to skip the first-time interactive setup wizard */
 	skip_setup?: boolean;

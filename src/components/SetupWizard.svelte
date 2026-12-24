@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { ALL_PANELS, type GeelyCardConfig, type PanelId } from '../types';
+	import type { Snippet } from 'svelte';
+	import { ALL_PANELS, type PanelId } from '../types';
+	import type { SetupPrefs } from '../setupPrefs';
 	import { CARD_LAYOUTS, resolveLayout, type CardLayoutId } from '../layouts';
 	import {
 		CAR_MODELS,
@@ -11,34 +13,19 @@
 	import { SUPPORTED_LANGUAGES, type LangCode } from '../i18n';
 	import HaIcon from './HaIcon.svelte';
 
-	export type SetupPrefs = Partial<
-		Pick<
-			GeelyCardConfig,
-			| 'layout_style'
-			| 'model'
-			| 'color'
-			| 'theme'
-			| 'language'
-			| 'unit_system'
-			| 'pressure_unit'
-			| 'tariff_mode'
-			| 'hidden_panels'
-			| 'show_header'
-			| 'show_chips'
-			| 'show_footer'
-		>
-	>;
-
 	let {
 		initial,
 		detectedModel,
 		light = false,
+		preview,
 		onApply,
 		onClose
 	}: {
 		initial: SetupPrefs;
 		detectedModel: CarModelId;
 		light?: boolean;
+		/** Draws the card in the given layout, for the miniatures in step 1 */
+		preview: Snippet<[CardLayoutId, SetupPrefs]>;
 		onApply: (prefs: SetupPrefs) => void;
 		onClose: () => void;
 	} = $props();
@@ -58,6 +45,10 @@
 	let showHeader = $state<boolean>(initial.show_header !== false);
 	let showChips = $state<boolean>(initial.show_chips !== false);
 	let showFooter = $state<boolean>(initial.show_footer !== false);
+
+	/* step 1 shows the real card in each layout, laid out at desktop size and scaled down */
+	const SHOT = { width: 1240, height: 775 };
+	let shotWidth = $state(0);
 
 	let activeModelDef = $derived(resolveCarModel(model));
 
@@ -149,7 +140,7 @@
 		if (e.target === e.currentTarget) onClose();
 	}}
 >
-	<div class="wiz-modal" role="dialog" aria-modal="true" aria-label="Geely Dashboard Setup">
+	<div class="wiz-modal" class:roomy={step === 0} role="dialog" aria-modal="true" aria-label="Geely Dashboard Setup">
 		<!-- Header -->
 		<div class="wiz-head">
 			<div class="wiz-brand">
@@ -194,25 +185,17 @@
 							class:selected={layoutStyle === lay.id}
 							onclick={() => (layoutStyle = lay.id)}
 						>
-							<div class="wireframe {lay.preview}">
-								{#if lay.preview === 'bento-side'}
-									<div class="wf-left">
-										<div class="wf-car"></div>
-										<div class="wf-bar"></div>
-										<div class="wf-btns"><i></i><i></i><i></i><i></i></div>
-									</div>
-									<div class="wf-grid-6">
-										<i></i><i></i><i></i><i></i><i></i><i></i>
-									</div>
-								{:else}
-									<div class="wf-hero-top">
-										<div class="wf-hero-txt"><i></i><i class="sm"></i></div>
-										<div class="wf-hero-car"></div>
-									</div>
-									<div class="wf-grid-3">
-										<i></i><i></i><i></i>
-									</div>
-								{/if}
+							<div class="shot" style:aspect-ratio="{SHOT.width}/{SHOT.height}" bind:clientWidth={shotWidth}>
+								<div
+									class="shot-card"
+									inert
+									aria-hidden="true"
+									style:width="{SHOT.width}px"
+									style:height="{SHOT.height}px"
+									style:transform="scale({shotWidth / SHOT.width})"
+								>
+									{@render preview(lay.id, { model, color, theme, language, hidden_panels: [] })}
+								</div>
 							</div>
 							<div class="lay-meta">
 								<div class="lay-title">
@@ -472,6 +455,10 @@
 		overflow: hidden;
 	}
 
+	.wiz-modal.roomy {
+		width: min(1060px, 100%);
+	}
+
 	.wiz-backdrop.light .wiz-modal {
 		background: linear-gradient(160deg, #ffffff 0%, #f1f5f9 100%);
 		color: #0f172a;
@@ -589,11 +576,11 @@
 
 	.layout-grid {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 0.75rem;
 	}
 
-	@media (max-width: 540px) {
+	@media (max-width: 720px) {
 		.layout-grid {
 			grid-template-columns: 1fr;
 		}
@@ -623,106 +610,20 @@
 		box-shadow: 0 8px 24px rgba(56, 189, 248, 0.16);
 	}
 
-	.wireframe {
-		height: 5.8rem;
-		border-radius: 0.65rem;
-		padding: 0.45rem;
-		background: rgba(7, 11, 18, 0.55);
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		display: flex;
-		gap: 0.38rem;
-	}
-
-	.wireframe.studio-glass {
-		flex-direction: column;
-	}
-
-	.wf-left {
-		width: 36%;
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.wf-car {
-		flex: 1;
-		border-radius: 0.35rem;
-		background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(148, 163, 184, 0.12));
-	}
-
-	.wf-bar {
-		height: 0.45rem;
-		border-radius: 99px;
-		background: rgba(56, 189, 248, 0.45);
-	}
-
-	.wf-btns {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 0.18rem;
-	}
-
-	.wf-btns i,
-	.wf-grid-6 i,
-	.wf-grid-3 i {
-		display: block;
-		border-radius: 0.28rem;
-		background: rgba(148, 163, 184, 0.2);
-	}
-
-	.wf-btns i {
-		height: 0.55rem;
-	}
-
-	.wf-grid-6 {
-		flex: 1;
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		grid-template-rows: repeat(2, 1fr);
-		gap: 0.28rem;
-	}
-
-	.wf-hero-top {
-		height: 52%;
-		display: grid;
-		grid-template-columns: 42% 1fr;
-		gap: 0.35rem;
-		padding: 0.3rem;
-		border-radius: 0.45rem;
-		background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(99, 102, 241, 0.14));
-	}
-
-	.wf-hero-txt {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		gap: 0.25rem;
-	}
-
-	.wf-hero-txt i {
-		display: block;
-		height: 0.6rem;
-		width: 78%;
-		border-radius: 99px;
-		background: rgba(255, 255, 255, 0.38);
-	}
-
-	.wf-hero-txt i.sm {
-		height: 0.35rem;
+	.shot {
+		position: relative;
 		width: 100%;
-		background: rgba(56, 189, 248, 0.55);
+		overflow: hidden;
+		border-radius: 0.65rem;
+		background: rgba(7, 11, 18, 0.55);
 	}
 
-	.wf-hero-car {
-		border-radius: 0.35rem;
-		background: radial-gradient(ellipse at 50% 75%, rgba(56, 189, 248, 0.45), transparent 72%);
-	}
-
-	.wf-grid-3 {
-		flex: 1;
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 0.3rem;
+	.shot-card {
+		position: absolute;
+		left: 0;
+		top: 0;
+		transform-origin: 0 0;
+		pointer-events: none;
 	}
 
 	.lay-title {

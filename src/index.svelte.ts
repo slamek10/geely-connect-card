@@ -9,6 +9,7 @@ const EDITOR_TAG = 'geely-connect-card-editor';
 interface CardProps {
 	hass: HomeAssistant | undefined;
 	config: GeelyCardConfig;
+	editing: boolean;
 	onMoreInfo: (entityId: string) => void;
 }
 
@@ -23,6 +24,7 @@ class GeelyConnectCardElement extends HTMLElement {
 		this._props = $state<CardProps>({
 			hass: undefined,
 			config: { type: `custom:${CARD_TAG}` },
+			editing: false,
 			onMoreInfo: (entityId: string) => {
 				this.dispatchEvent(
 					new CustomEvent('hass-more-info', {
@@ -60,6 +62,11 @@ class GeelyConnectCardElement extends HTMLElement {
 
 	set hass(hass: HomeAssistant) {
 		this._props.hass = hass;
+	}
+
+	/** Set by Home Assistant while the dashboard, or this card's dialog, is being edited */
+	set preview(value: boolean) {
+		this._props.editing = Boolean(value);
 	}
 
 	getCardSize(): number {

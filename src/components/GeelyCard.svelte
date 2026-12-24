@@ -52,21 +52,38 @@
 	import CarImage from './CarImage.svelte';
 	import CarTopView from './CarTopView.svelte';
 	import MiniMap from './MiniMap.svelte';
-	import SetupWizard, { type SetupPrefs } from './SetupWizard.svelte';
-	import { resolveLayout } from '../layouts';
+	import SetupWizard from './SetupWizard.svelte';
+	import {
+		activePrefs,
+		choose,
+		parseSetup,
+		seeConfig,
+		type SavedSetup,
+		type SetupPrefs
+	} from '../setupPrefs';
+	import StudioView, { type StudioActions, type StudioFormat } from './StudioView.svelte';
+	import Self from './GeelyCard.svelte';
+	import { resolveLayout, type CardLayoutId } from '../layouts';
 
 	let {
 		hass,
 		config,
-		onMoreInfo
+		onMoreInfo,
+		editing = false,
+		preview = false
 	}: {
 		hass: HomeAssistant | undefined;
 		config: GeelyCardConfig;
 		onMoreInfo?: (entityId: string) => void;
+		/** Home Assistant is editing the dashboard, so `config` may yet be cancelled */
+		editing?: boolean;
+		/** A still miniature inside the Setup Wizard: shows `config` as given, without saved setup */
+		preview?: boolean;
 	} = $props();
 
 	/* First-time & on-demand Setup Wizard preferences (persisted in localStorage) */
-	let localPrefs = $state<SetupPrefs>({});
+	let saved = $state.raw<SavedSetup | undefined>();
+	let localPrefs = $derived<SetupPrefs>(saved && config ? activePrefs(saved, config) : {});
 	let setupOpen = $state(false);
 	let setupLoaded = $state(false);
 
@@ -74,19 +91,22 @@
 
 	$effect(() => {
 		const key = storageKey;
+		if (preview) return;
 		if (typeof localStorage === 'undefined') {
 			setupLoaded = true;
 			return;
 		}
 		try {
-			const raw = localStorage.getItem(key);
-			if (raw) {
-				const parsed = JSON.parse(raw);
-				if (parsed && typeof parsed === 'object') {
-					localPrefs = parsed.prefs ?? {};
+			const stored = parseSetup(localStorage.getItem(key));
+			if (stored) {
+				const next = seeConfig(stored, config);
+				saved = next;
+				if (next !== stored && !editing) localStorage.setItem(key, JSON.stringify(next));
+			} else {
+				saved = undefined;
+				if (!config?.skip_setup && !config?.layout_style && config?.mode !== 'compact') {
+					setupOpen = true;
 				}
-			} else if (!config?.skip_setup && !config?.layout_style && config?.mode !== 'compact') {
-				setupOpen = true;
 			}
 		} catch {
 			/* ignore storage errors */
@@ -94,31 +114,31 @@
 		setupLoaded = true;
 	});
 
+	/** Keeps what was chosen on the card itself: the whole setup, or a single setting */
 	function saveSetupPrefs(prefs: SetupPrefs) {
-		localPrefs = prefs;
 		setupOpen = false;
+		let stored = saved;
 		try {
-			localStorage.setItem(storageKey, JSON.stringify({ done: true, prefs }));
+			stored = parseSetup(localStorage.getItem(storageKey)) ?? saved;
+		} catch {
+			/* ignore storage errors */
+		}
+		saved = choose(stored, config, prefs);
+		try {
+			localStorage.setItem(storageKey, JSON.stringify(saved));
 		} catch {
 			/* ignore storage errors */
 		}
 	}
 
 	function dismissSetup() {
-		setupOpen = false;
-		try {
-			if (!localStorage.getItem(storageKey)) {
-				localStorage.setItem(storageKey, JSON.stringify({ done: true, prefs: localPrefs }));
-			}
-		} catch {
-			/* ignore storage errors */
-		}
+		if (saved) setupOpen = false;
+		else saveSetupPrefs({});
 	}
 
 	let eff = $derived<GeelyCardConfig>({
-		...localPrefs,
 		...config,
-		...(Object.keys(localPrefs).length > 0 ? localPrefs : {})
+		...localPrefs
 	} as GeelyCardConfig);
 
 	let langCode = $derived(
@@ -242,6 +262,7 @@
 
 	let activeLayout = $derived(resolveLayout(eff?.layout_style));
 	let isModern = $derived(activeLayout.id === 'classic2');
+	let isStudio = $derived(activeLayout.id === 'studio');
 
 	let climateGlow = $derived.by(() => {
 		if (!car?.climateOn) return 'transparent';
@@ -432,14 +453,17 @@
 		errorTimer = setTimeout(() => (errorToast = undefined), 4500);
 	}
 
-	async function run(id: string, call: ServiceCall | undefined) {
-		if (!call || !hass || busy[id]) return;
+	/** Resolves to whether Home Assistant took the call */
+	async function run(id: string, call: ServiceCall | undefined): Promise<boolean> {
+		if (!call || !hass || busy[id]) return false;
 		busy[id] = true;
 		try {
 			await hass.callService(call.domain, call.service, call.data);
+			return true;
 		} catch (error: unknown) {
 			const err = error as { message?: string; code?: string };
 			showError(`${t('car_failed')}: ${err?.message ?? err?.code ?? String(error)}`);
+			return false;
 		} finally {
 			busy[id] = false;
 		}
@@ -465,22 +489,28 @@
 		void run('climate-temp', climateTempCall(car.ids.climate, next));
 	}
 
+	function setTargetTemp(value: number, commit: boolean) {
+		if (locked || !car?.ids.climate || !Number.isFinite(value)) return;
+		localTargetTemp = value;
+		if (commit) void run('climate-temp', climateTempCall(car.ids.climate, value));
+	}
+
 	/* two-tap confirmation for unlocking/opening */
 	let pending = $state<CarAction | undefined>();
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 
-	function tapAction(key: CarAction) {
+	async function tapAction(key: CarAction): Promise<boolean> {
 		const action = actions[key];
-		if (!action || locked) return;
+		if (!action || locked) return false;
 		if (action.confirm && pending !== key) {
 			pending = key;
 			clearTimeout(pendingTimer);
 			pendingTimer = setTimeout(() => (pending = undefined), CONFIRM_MS);
-			return;
+			return false;
 		}
 		pending = undefined;
 		clearTimeout(pendingTimer);
-		void run(key, action.call);
+		return run(key, action.call);
 	}
 
 	const ACTION_LOOK: Record<CarAction, { icon: string; label: string; heat?: boolean }> = {
@@ -501,7 +531,7 @@
 			: ACTION_LOOK[key];
 
 	const toggle = (key: CarKey) =>
-		run(key, car?.ids[key] ? toggleCall(car.ids[key]!) : undefined);
+		run(key, car?.ids[key] && !locked ? toggleCall(car.ids[key]!) : undefined);
 
 	const seatLabel = (index: number) => (index === 0 ? t('car_off') : String(index));
 	function setSeat(seat: CarSelect | undefined, option: string) {
@@ -655,6 +685,36 @@
 		if (entityId) onMoreInfo?.(entityId);
 	};
 
+	/* what the Studio layout draws with: the same formats and calls as the panels here */
+	const studioFormat: StudioFormat = {
+		num: fmt,
+		dist: fmtDist,
+		speed: fmtSpeed,
+		temp: fmtTemp,
+		press: fmtPress,
+		alt: fmtAlt,
+		vol: fmtVol,
+		money: fmtMoney,
+		clock,
+		duration,
+		ago
+	};
+	const studioActions: StudioActions = {
+		tap: tapAction,
+		toggle,
+		seat: setSeat,
+		cover: setCover,
+		time: setScheduleTime,
+		preset: setClimatePreset,
+		presetLabel,
+		target: setTargetTemp,
+		limit: commitNumberLimit,
+		refresh: async () => (car ? run('refresh', refreshCall(car)) : false),
+		moreInfo: openMoreInfo,
+		setup: () => (setupOpen = true),
+		look: saveSetupPrefs
+	};
+
 	let showHeader = $derived(eff?.show_header !== false);
 	let showChips = $derived(eff?.show_chips !== false);
 	let showFooter = $derived(eff?.show_footer !== false);
@@ -771,6 +831,43 @@
 {/snippet}
 
 <svelte:window onkeydown={handleKeydown} />
+
+{#snippet studio(inModal = false)}
+	{#if car}
+		<StudioView
+			{car}
+			config={eff}
+			model={carModelId}
+			lang={langCode}
+			{t}
+			{units}
+			night={!isLightTheme}
+			{locked}
+			{actions}
+			actionOrder={configuredActions}
+			actionLabel={(key) => t(actionLook(key).label)}
+			{pending}
+			{busy}
+			{alerts}
+			error={errorToast}
+			targetTemp={displayTargetTemp}
+			tempRange={{ min: tempMin, max: tempMax, step: tempStep }}
+			cost={chargingCost}
+			{doneAt}
+			{zoneName}
+			address={addressText}
+			{navigateUrl}
+			{split}
+			scheduledTrip={scheduledTripText}
+			packText={hvTelemetryText}
+			fmt={studioFormat}
+			act={inModal ? { ...studioActions, close: () => (popupOpen = false) } : studioActions}
+			showHeader={showHeader || inModal}
+			showStatus={showChips}
+			{preview}
+		/>
+	{/if}
+{/snippet}
 
 {#snippet fullDashboard(inModal = false)}
 	{#if car}
@@ -1774,6 +1871,9 @@
 	{/if}
 {/snippet}
 
+{#if isStudio && !isCompact && car && hasEntities}
+	{@render studio()}
+{:else}
 <div
 	class={`geely-card-shell ${activeLayout.cssClass}`}
 	class:compact-card={isCompact}
@@ -1931,6 +2031,7 @@
 		{@render fullDashboard(false)}
 	{/if}
 </div>
+{/if}
 
 {#if popupOpen && car && hasEntities}
 	<div
@@ -1942,17 +2043,30 @@
 			if (e.target === e.currentTarget) popupOpen = false;
 		}}
 	>
-		<div
-			class={`popup-dialog geely-card-shell ${activeLayout.cssClass}`}
-			class:theme-light={isLightTheme}
-		>
-			{@render fullDashboard(true)}
-		</div>
+		{#if isStudio}
+			<div class="popup-dialog popup-studio">{@render studio(true)}</div>
+		{:else}
+			<div
+				class={`popup-dialog geely-card-shell ${activeLayout.cssClass}`}
+				class:theme-light={isLightTheme}
+			>
+				{@render fullDashboard(true)}
+			</div>
+		{/if}
 	</div>
 {/if}
 
+{#snippet layoutPreview(layout: CardLayoutId, prefs: SetupPrefs)}
+	<Self
+		{hass}
+		preview
+		config={{ ...eff, ...prefs, layout_style: layout, mode: 'full' }}
+	/>
+{/snippet}
+
 {#if setupOpen && setupLoaded && car && hasEntities}
 	<SetupWizard
+		preview={layoutPreview}
 		initial={{
 			layout_style: activeLayout.id,
 			model: carModelId,
@@ -3363,6 +3477,10 @@
 		justify-content: center;
 		padding: 1rem;
 		overflow-y: auto;
+	}
+
+	.popup-studio {
+		border-radius: var(--ha-card-border-radius, 18px);
 	}
 
 	.popup-dialog {
